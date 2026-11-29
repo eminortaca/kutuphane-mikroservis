@@ -188,4 +188,20 @@ export const api = {
     request(`/api/borrowings/${id}/renew`, {
       method: 'PUT',
     }),
+
+  // Notifications
+  getNotifications: ({ memberId = '', unreadOnly = false } = {}) => {
+    const params = new URLSearchParams();
+    if (memberId !== '' && memberId !== null && memberId !== undefined) {
+      params.set('memberId', String(memberId));
+    }
+    if (unreadOnly) params.set('unreadOnly', 'true');
+    const qs = params.toString();
+    return request(`/api/notifications${qs ? `?${qs}` : ''}`);
+  },
+
+  markNotificationRead: (id) =>
+    request(`/api/notifications/${id}/read`, {
+      method: 'PUT',
+    }),
 };

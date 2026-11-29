@@ -6,6 +6,7 @@ import com.kutuphane.borrowingservice.dto.BookDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BookAlreadyReturnedException;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingFailedException;
@@ -36,6 +37,7 @@ public class BorrowingService {
     private final BorrowingRepository borrowingRepository;
     private final BookClient bookClient;
     private final MemberClient memberClient;
+    private final BorrowingEventPublisher eventPublisher;
 
     @Value("${borrowing.default-duration-days:14}")
     private int defaultDurationDays;
@@ -84,7 +86,9 @@ public class BorrowingService {
         borrowing.setStatus(isAlreadyOverdue ? BorrowingStatus.OVERDUE : BorrowingStatus.BORROWED);
 
         try {
-            return borrowingRepository.save(borrowing);
+            Borrowing saved = borrowingRepository.save(borrowing);
+            eventPublisher.publishBookBorrowed(saved);
+            return saved;
         } catch (Exception ex) {
             // 4. ADIM (TELAFİ): Stok düştü ama kayıt yazılamadı!
             log.error("Ödünç kaydı yazılamadı, stok geri veriliyor. bookId={}", bookId, ex);
@@ -145,7 +149,9 @@ public class BorrowingService {
         borrowing.setLateFee(calculateLateFee(borrowing.getDueDate(), returnDate));
 
         try {
-            return borrowingRepository.save(borrowing);
+            Borrowing saved = borrowingRepository.save(borrowing);
+            eventPublisher.publishBookReturned(saved);
+            return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             // TELAFİ: Stok artırıldı ama eşzamanlı iade çakıştı -> artırılan stoğu geri düşür ve 409 fırlat
             log.error("Eşzamanlı iade çakışması, stok tekrar düşürülüyor. borrowingId={}, bookId={}",
@@ -192,22 +198,28 @@ public class BorrowingService {
         LocalDate today = LocalDate.now();
         List<Borrowing> activeBorrowings = borrowingRepository.findByStatusIn(ACTIVE_STATUSES);
         List<Borrowing> updated = new ArrayList<>();
+        List<Borrowing> newlyOverdue = new ArrayList<>();
 
         for (Borrowing borrowing : activeBorrowings) {
             if (borrowing.getDueDate() != null && today.isAfter(borrowing.getDueDate())) {
                 double fee = calculateLateFee(borrowing.getDueDate(), today);
-                if (borrowing.getStatus() != BorrowingStatus.OVERDUE
+                boolean becameOverdueNow = borrowing.getStatus() != BorrowingStatus.OVERDUE;
+                if (becameOverdueNow
                         || borrowing.getLateFee() == null
                         || Double.compare(borrowing.getLateFee(), fee) != 0) {
                     borrowing.setStatus(BorrowingStatus.OVERDUE);
                     borrowing.setLateFee(fee);
                     updated.add(borrowing);
+                    if (becameOverdueNow) {
+                        newlyOverdue.add(borrowing);
+                    }
                 }
             }
         }
 
         if (!updated.isEmpty()) {
             borrowingRepository.saveAll(updated);
+            newlyOverdue.forEach(eventPublisher::publishBookOverdue);
             log.info("{} adet gecikmiş ödünç kaydı OVERDUE olarak güncellendi.", updated.size());
         }
     }

@@ -17,5 +17,6 @@
         <module>book-service</module>
         <module>member-service</module>
         <module>borrowing-service</module>
+        <module>notification-service</module>
     </modules>
 </project>

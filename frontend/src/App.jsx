@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Bell,
   BookMarked,
   BookOpen,
   Copy,
@@ -16,6 +17,7 @@ import BorrowingsTab from './components/BorrowingsTab';
 import DashboardTab from './components/DashboardTab';
 import LoginModal from './components/LoginModal';
 import MembersTab from './components/MembersTab';
+import NotificationsTab from './components/NotificationsTab';
 
 const TAB_META = {
   dashboard: {
@@ -34,6 +36,10 @@ const TAB_META = {
     title: 'Üyeler',
     subtitle: 'Member-Service (8083) üzerinden üye kaydı ve durum yönetimi',
   },
+  notifications: {
+    title: 'Bildirimler',
+    subtitle: 'Notification-Service (8084) — RabbitMQ asenkron olay bildirimleri',
+  },
 };
 
 export default function App() {
@@ -43,6 +49,7 @@ export default function App() {
   const [traces, setTraces] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [members, setMembers] = useState([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [stats, setStats] = useState({
     totalBooks: 0,
     availableCopies: 0,
@@ -95,8 +102,19 @@ export default function App() {
         } else {
           setMembers([]);
         }
+
+        try {
+          const notifRes = await api.getNotifications({
+            memberId: isStaff ? '' : auth.memberId,
+            unreadOnly: true,
+          });
+          setUnreadNotifications((notifRes.data || []).length);
+        } catch {
+          setUnreadNotifications(0);
+        }
       } else {
         setMembers([]);
+        setUnreadNotifications(0);
       }
 
       setStats({
@@ -183,6 +201,17 @@ export default function App() {
           >
             <Users size={18} /> {auth?.role === 'MEMBER' ? 'Profilim' : 'Üyeler'}
           </button>
+          <button
+            className={`nav-item ${activeTab === 'notifications' ? 'active' : ''}`}
+            onClick={() => setActiveTab('notifications')}
+          >
+            <Bell size={18} /> Bildirimler
+            {unreadNotifications > 0 && (
+              <span className="badge badge-rose" style={{ marginLeft: 'auto' }}>
+                {unreadNotifications}
+              </span>
+            )}
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -258,6 +287,9 @@ export default function App() {
           )}
           {activeTab === 'members' && (
             <MembersTab auth={auth} notify={notify} onDataChanged={refreshOverview} />
+          )}
+          {activeTab === 'notifications' && (
+            <NotificationsTab auth={auth} notify={notify} onDataChanged={refreshOverview} />
           )}
         </main>
       </div>

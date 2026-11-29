@@ -1,0 +1,55 @@
+package com.kutuphane.notificationservice.controller;
+
+import com.kutuphane.notificationservice.entity.Notification;
+import com.kutuphane.notificationservice.entity.NotificationType;
+import com.kutuphane.notificationservice.exception.NotificationAccessDeniedException;
+import com.kutuphane.notificationservice.service.NotificationService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(NotificationController.class)
+class NotificationControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private NotificationService notificationService;
+
+    @Test
+    void getNotifications_shouldReturnList() throws Exception {
+        Notification item = new Notification(1L, 1L, "Ahmet Yılmaz", 10L, "1984",
+                NotificationType.BOOK_BORROWED, "Ödünç alındı", false, LocalDateTime.now(), "cid-1");
+        when(notificationService.getNotifications(1L, false)).thenReturn(List.of(item));
+
+        mockMvc.perform(get("/api/notifications").param("memberId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].type").value("BOOK_BORROWED"))
+                .andExpect(jsonPath("$[0].read").value(false));
+    }
+
+    @Test
+    void markAsRead_whenMemberTriesAnotherMembersNotification_shouldReturn403() throws Exception {
+        when(notificationService.markAsRead(1L, "MEMBER", 2L))
+                .thenThrow(new NotificationAccessDeniedException("Bu bildirimi güncelleme yetkiniz yok!"));
+
+        mockMvc.perform(put("/api/notifications/1/read")
+                        .header("X-Auth-Role", "MEMBER")
+                        .header("X-Auth-Member-Id", "2"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"));
+    }
+}

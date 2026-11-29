@@ -140,6 +140,23 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return null;
         }
 
+        // MEMBER: Bildirimlerde yalnızca kendi memberId'si ile listeleyebilir ve kendi bildirimini okundu işaretleyebilir
+        if (path.equals("/api/notifications") || path.startsWith("/api/notifications/")) {
+            if (path.equals("/api/notifications") && HttpMethod.GET.equals(method)) {
+                String requestedMemberId = queryParams.getFirst("memberId");
+                if (user.memberId() == null
+                        || requestedMemberId == null
+                        || !String.valueOf(user.memberId()).equals(requestedMemberId.trim())) {
+                    return "Üyeler yalnızca kendi memberId'lerine (" + user.memberId() + ") ait bildirimleri görüntüleyebilir!";
+                }
+                return null;
+            }
+            if (HttpMethod.PUT.equals(method) && path.matches("^/api/notifications/\\d+/read$")) {
+                return null;
+            }
+            return "Bu bildirim işlemi için yetkiniz yok!";
+        }
+
         return "Bu işlem için yetkiniz yok!";
     }
 

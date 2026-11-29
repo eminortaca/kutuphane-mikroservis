@@ -5,6 +5,18 @@ services:
     ports:
       - "8761:8761"
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   book-service:
     build: ./book-service
     container_name: book-service
@@ -32,8 +44,22 @@ services:
       - "8082:8082"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - RABBITMQ_HOST=rabbitmq
     depends_on:
       - discovery-server
+      - rabbitmq
+
+  notification-service:
+    build: ./notification-service
+    container_name: notification-service
+    ports:
+      - "8084:8084"
+    environment:
+      - EUREKA_URI=http://discovery-server:8761/eureka/
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      - discovery-server
+      - rabbitmq
 
   api-gateway:
     build: ./api-gateway

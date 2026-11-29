@@ -6,6 +6,7 @@ import com.kutuphane.borrowingservice.dto.BookDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingFailedException;
 import com.kutuphane.borrowingservice.exception.BorrowingRuleViolationException;
@@ -37,6 +38,9 @@ class BorrowingServiceTest {
 
     @Mock
     private MemberClient memberClient;
+
+    @Mock
+    private BorrowingEventPublisher eventPublisher;
 
     @InjectMocks
     private BorrowingService borrowingService;

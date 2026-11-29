@@ -36,6 +36,12 @@ spring:
               predicates:
                 - Path=/api/members/**
 
+            # /api/notifications/** -> Eureka'daki "notification-service" orneklerine
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
+
           # Tarayici tabanli bir frontend (React/Angular vb.) icin CORS
           globalcors:
             cors-configurations:

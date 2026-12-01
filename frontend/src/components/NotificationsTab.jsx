@@ -6,6 +6,7 @@ const TYPE_META = {
   BOOK_BORROWED: { label: 'Ödünç Alındı', cls: 'badge-indigo' },
   BOOK_RETURNED: { label: 'İade Edildi', cls: 'badge-emerald' },
   BOOK_OVERDUE: { label: 'Gecikme Uyarısı', cls: 'badge-rose' },
+  BOOK_AVAILABLE: { label: 'Kitap Müsait', cls: 'badge-amber' },
 };
 
 export default function NotificationsTab({ auth, notify, onDataChanged }) {

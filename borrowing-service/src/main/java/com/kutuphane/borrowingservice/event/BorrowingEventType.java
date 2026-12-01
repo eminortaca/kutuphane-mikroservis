@@ -4,5 +4,6 @@ package com.kutuphane.borrowingservice.event;
 public enum BorrowingEventType {
     BOOK_BORROWED,
     BOOK_RETURNED,
-    BOOK_OVERDUE
+    BOOK_OVERDUE,
+    BOOK_AVAILABLE
 }

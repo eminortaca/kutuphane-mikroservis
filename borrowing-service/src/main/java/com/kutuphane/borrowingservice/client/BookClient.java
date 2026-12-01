@@ -2,6 +2,7 @@ package com.kutuphane.borrowingservice.client;
 
 import com.kutuphane.borrowingservice.dto.BookDto;
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 
@@ -11,6 +12,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 // fallbackFactory: Book-Service çökerse / yavaşlarsa / devre kesici açılırsa ne yapılacağını söyler.
 @FeignClient(name = "book-service", path = "/internal/books", fallbackFactory = BookClientFallbackFactory.class)
 public interface BookClient {
+
+    // Rezervasyon öncesinde kitabın varlığını ve güncel stoğunu kontrol eder
+    @GetMapping("/{id}")
+    BookDto getBookById(@PathVariable("id") Long id);
 
     // Stoğu 1 düşürür ve güncel kitap bilgisini döner.
     // Kitap yoksa 404, stok yoksa 409 döner -> ayrı bir "kitabı getir" çağrısına gerek yok.

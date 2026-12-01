@@ -65,6 +65,20 @@ class NotificationServiceTest {
     }
 
     @Test
+    void createFromEvent_whenBookAvailable_shouldBuildAvailabilityMessage() {
+        BorrowingEvent event = new BorrowingEvent(
+                NotificationType.BOOK_AVAILABLE, 7L, 2L, "1984", 2L, "Ayşe Demir",
+                null, 0.0, LocalDateTime.now(), "cid-res-7");
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Notification saved = notificationService.createFromEvent(event);
+
+        assertEquals(NotificationType.BOOK_AVAILABLE, saved.getType());
+        assertTrue(saved.getMessage().contains("1984"));
+        assertTrue(saved.getMessage().contains("rezerve"));
+    }
+
+    @Test
     void markAsRead_whenMemberDoesNotOwnNotification_shouldThrowAccessDenied() {
         Notification existing = new Notification(1L, 1L, "Ahmet Yılmaz", 10L, "1984",
                 NotificationType.BOOK_BORROWED, "Mesaj", false, LocalDateTime.now(), "cid-100");

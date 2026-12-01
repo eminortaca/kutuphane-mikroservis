@@ -42,6 +42,9 @@ class BorrowingServiceTest {
     @Mock
     private BorrowingEventPublisher eventPublisher;
 
+    @Mock
+    private ReservationService reservationService;
+
     @InjectMocks
     private BorrowingService borrowingService;
 

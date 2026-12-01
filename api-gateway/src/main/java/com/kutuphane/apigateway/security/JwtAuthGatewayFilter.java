@@ -157,6 +157,27 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return "Bu bildirim işlemi için yetkiniz yok!";
         }
 
+        // MEMBER: Rezervasyon oluştururken ve listelerken yalnızca kendi memberId'si ile işlem yapabilir
+        if (path.equals("/api/reservations") || path.startsWith("/api/reservations/")) {
+            if (path.equals("/api/reservations")
+                    && (HttpMethod.POST.equals(method) || HttpMethod.GET.equals(method))) {
+                String requestedMemberId = queryParams.getFirst("memberId");
+                if (user.memberId() == null
+                        || requestedMemberId == null
+                        || !String.valueOf(user.memberId()).equals(requestedMemberId.trim())) {
+                    String action = HttpMethod.POST.equals(method)
+                            ? "adına kitap rezerve edebilir"
+                            : "ait rezervasyonları görüntüleyebilir";
+                    return "Üyeler yalnızca kendi memberId'leri (" + user.memberId() + ") " + action + "!";
+                }
+                return null;
+            }
+            if (HttpMethod.PUT.equals(method) && path.matches("^/api/reservations/\\d+/cancel$")) {
+                return null;
+            }
+            return "Bu rezervasyon işlemi için yetkiniz yok!";
+        }
+
         return "Bu işlem için yetkiniz yok!";
     }
 

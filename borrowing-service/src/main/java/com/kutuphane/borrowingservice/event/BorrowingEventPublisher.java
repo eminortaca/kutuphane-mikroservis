@@ -2,6 +2,7 @@ package com.kutuphane.borrowingservice.event;
 
 import com.kutuphane.borrowingservice.config.CorrelationIdFilter;
 import com.kutuphane.borrowingservice.entity.Borrowing;
+import com.kutuphane.borrowingservice.entity.Reservation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -10,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 
-// Ödünç alma, iade ve gecikme olaylarını RabbitMQ exchange'ine yayınlar.
+// Ödünç alma, iade, gecikme ve rezervasyon müsaitlik olaylarını RabbitMQ exchange'ine yayınlar.
 // RabbitMQ erişilemez durumda olsa bile ana iş akışını bozmaz; yalnızca uyarı logu yazar.
 @Slf4j
 @Component
@@ -21,6 +22,7 @@ public class BorrowingEventPublisher {
     public static final String ROUTING_KEY_BORROWED = "borrowing.borrowed";
     public static final String ROUTING_KEY_RETURNED = "borrowing.returned";
     public static final String ROUTING_KEY_OVERDUE = "borrowing.overdue";
+    public static final String ROUTING_KEY_AVAILABLE = "borrowing.available";
 
     private final RabbitTemplate rabbitTemplate;
 
@@ -34,6 +36,23 @@ public class BorrowingEventPublisher {
 
     public void publishBookOverdue(Borrowing borrowing) {
         publish(BorrowingEventType.BOOK_OVERDUE, ROUTING_KEY_OVERDUE, borrowing);
+    }
+
+    public void publishBookAvailable(Reservation reservation) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        BorrowingEvent event = new BorrowingEvent(
+                BorrowingEventType.BOOK_AVAILABLE,
+                reservation.getId(),
+                reservation.getBookId(),
+                reservation.getBookTitle(),
+                reservation.getMemberId(),
+                reservation.getMemberName(),
+                null,
+                0.0,
+                LocalDateTime.now(),
+                correlationId
+        );
+        sendEvent(event, ROUTING_KEY_AVAILABLE);
     }
 
     private void publish(BorrowingEventType eventType, String routingKey, Borrowing borrowing) {
@@ -50,14 +69,17 @@ public class BorrowingEventPublisher {
                 LocalDateTime.now(),
                 correlationId
         );
+        sendEvent(event, routingKey);
+    }
 
+    private void sendEvent(BorrowingEvent event, String routingKey) {
         try {
             rabbitTemplate.convertAndSend(EXCHANGE_NAME, routingKey, event);
-            log.info("RabbitMQ olayı yayınlandı: type={}, borrowingId={}, routingKey={}",
-                    eventType, borrowing.getId(), routingKey);
+            log.info("RabbitMQ olayı yayınlandı: type={}, recordId={}, routingKey={}",
+                    event.eventType(), event.borrowingId(), routingKey);
         } catch (Exception ex) {
-            log.warn("RabbitMQ olayı gönderilemedi (servis akışı etkilenmedi): type={}, borrowingId={}, sebep={}",
-                    eventType, borrowing.getId(), ex.getMessage());
+            log.warn("RabbitMQ olayı gönderilemedi (servis akışı etkilenmedi): type={}, recordId={}, sebep={}",
+                    event.eventType(), event.borrowingId(), ex.getMessage());
         }
     }
 }

@@ -94,6 +94,10 @@ public class NotificationService {
             return String.format("%s, '%s' kitabının teslim süresi geçti (Son teslim: %s, güncel ceza: %.2f TL).",
                     member, book, event.dueDate(), fee);
         }
+        if (type == NotificationType.BOOK_AVAILABLE) {
+            return String.format("%s, rezerve ettiğiniz '%s' kitabı iade edildi ve artık ödünç almaya hazır!",
+                    member, book);
+        }
         return String.format("%s için '%s' hakkında yeni kütüphane bildirimi.", member, book);
     }
 }

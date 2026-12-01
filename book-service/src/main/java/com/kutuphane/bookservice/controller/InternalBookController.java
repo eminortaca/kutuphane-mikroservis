@@ -23,6 +23,15 @@ public class InternalBookController {
     @Value("${internal.api.secret:kutuphane-internal-secret-2026}")
     private String internalSecret;
 
+    // Rezervasyon kontrolü için tekil kitap ve stok bilgisi getir
+    @GetMapping("/{id}")
+    public BookResponse getBookById(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Internal-Secret", required = false) String secret) {
+        validateInternalSecret(secret);
+        return BookResponse.from(bookService.getBookById(id));
+    }
+
     // Kitap ödünç alındığında stoğu 1 düşür (stok yoksa 409)
     @PutMapping("/{id}/decrease-stock")
     public BookResponse decreaseStock(

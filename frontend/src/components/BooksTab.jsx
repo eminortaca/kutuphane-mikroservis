@@ -4,6 +4,7 @@ import {
   BookPlus,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Edit3,
   Plus,
   Search,
@@ -33,6 +34,7 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
   const [editingBook, setEditingBook] = useState(null);
   const [bookForm, setBookForm] = useState(EMPTY_BOOK);
   const [borrowTarget, setBorrowTarget] = useState(null);
+  const [reserveTarget, setReserveTarget] = useState(null);
   const [borrowMemberId, setBorrowMemberId] = useState('');
   const [borrowDays, setBorrowDays] = useState('14');
   const [submitting, setSubmitting] = useState(false);
@@ -133,6 +135,29 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
     setBorrowTarget(book);
     setBorrowMemberId(auth?.role === 'MEMBER' ? String(auth.memberId || '') : members[0]?.id ? String(members[0].id) : '1');
     setBorrowDays('14');
+  };
+
+  const openReserveModal = (book) => {
+    setReserveTarget(book);
+    setBorrowMemberId(auth?.role === 'MEMBER' ? String(auth.memberId || '') : members[0]?.id ? String(members[0].id) : '1');
+  };
+
+  const handleReserveSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await api.createReservation({
+        bookId: reserveTarget.id,
+        memberId: Number(borrowMemberId),
+      });
+      notify(`"${reserveTarget.title}" için rezervasyon sırasına girildi.`, 'success', res.correlationId);
+      setReserveTarget(null);
+      onDataChanged();
+    } catch (err) {
+      notify(err.message, 'error', err.correlationId);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleBorrowSubmit = async (e) => {
@@ -257,13 +282,20 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
                     </td>
                     <td>
                       <div className="actions-cell">
-                        {auth && (
+                        {auth && book.stock > 0 && (
                           <button
                             className="btn btn-success btn-sm"
-                            disabled={book.stock <= 0}
                             onClick={() => openBorrowModal(book)}
                           >
                             <BookPlus size={14} /> Ödünç Al
+                          </button>
+                        )}
+                        {auth && book.stock <= 0 && (
+                          <button
+                            className="btn btn-warning btn-sm"
+                            onClick={() => openReserveModal(book)}
+                          >
+                            <Clock size={14} /> Rezerve Et
                           </button>
                         )}
                         {isStaff && (
@@ -477,6 +509,70 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
                   {submitting ? 'İşleniyor...' : 'Ödünç İşlemini Onayla'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rezerve Et Modal */}
+      {reserveTarget && (
+        <div className="modal-backdrop" onClick={() => setReserveTarget(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Kitap Rezerve Et (Sıraya Gir)</h3>
+              <button className="btn btn-secondary btn-sm" onClick={() => setReserveTarget(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleReserveSubmit}>
+              <div className="modal-body">
+                <div className="profile-item">
+                  <span>Stokta Olmayan Kitap</span>
+                  <strong>
+                    {reserveTarget.title} — {reserveTarget.author}
+                  </strong>
+                </div>
+
+                <div className="field">
+                  <label>Üye ID *</label>
+                  {isStaff && members.length > 0 ? (
+                    <select
+                      className="select"
+                      value={borrowMemberId}
+                      onChange={(e) => setBorrowMemberId(e.target.value)}
+                      required
+                    >
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          #{m.id} — {m.name} ({m.status})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      required
+                      disabled={auth?.role === 'MEMBER'}
+                      value={borrowMemberId}
+                      onChange={(e) => setBorrowMemberId(e.target.value)}
+                    />
+                  )}
+                </div>
+
+                <div style={{ fontSize: 12.5, color: '#64748b' }}>
+                  Kitap iade edildiğinde sıradaki ilk üye olarak RabbitMQ üzerinden otomatik bildirim alırsınız.
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setReserveTarget(null)}>
+                  Vazgeç
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Kaydediliyor...' : 'Rezervasyon Oluştur'}
                 </button>
               </div>
             </form>

@@ -24,11 +24,11 @@ spring:
               predicates:
                 - Path=/api/books/**
 
-            # /api/borrowings/** -> Eureka'daki "borrowing-service" orneklerine
+            # /api/borrowings/** ve /api/reservations/** -> Eureka'daki "borrowing-service" orneklerine
             - id: borrowing-service
               uri: lb://borrowing-service
               predicates:
-                - Path=/api/borrowings/**
+                - Path=/api/borrowings/**, /api/reservations/**
 
             # /api/members/** -> Eureka'daki "member-service" orneklerine
             - id: member-service

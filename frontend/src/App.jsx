@@ -4,6 +4,7 @@ import {
   Bell,
   BookMarked,
   BookOpen,
+  Clock,
   Copy,
   LayoutDashboard,
   Library,
@@ -18,6 +19,7 @@ import DashboardTab from './components/DashboardTab';
 import LoginModal from './components/LoginModal';
 import MembersTab from './components/MembersTab';
 import NotificationsTab from './components/NotificationsTab';
+import ReservationsTab from './components/ReservationsTab';
 
 const TAB_META = {
   dashboard: {
@@ -31,6 +33,10 @@ const TAB_META = {
   borrowings: {
     title: 'Ödünç İşlemleri',
     subtitle: 'Borrowing-Service (8082) üzerinden ödünç alma, süre uzatma ve iade',
+  },
+  reservations: {
+    title: 'Rezervasyonlar',
+    subtitle: 'Stokta olmayan kitaplar için bekleme sırası ve otomatik müsaitlik bildirimi',
   },
   members: {
     title: 'Üyeler',
@@ -196,6 +202,12 @@ export default function App() {
             <BookMarked size={18} /> Ödünç İşlemleri
           </button>
           <button
+            className={`nav-item ${activeTab === 'reservations' ? 'active' : ''}`}
+            onClick={() => setActiveTab('reservations')}
+          >
+            <Clock size={18} /> Rezervasyonlar
+          </button>
+          <button
             className={`nav-item ${activeTab === 'members' ? 'active' : ''}`}
             onClick={() => setActiveTab('members')}
           >
@@ -284,6 +296,9 @@ export default function App() {
           )}
           {activeTab === 'borrowings' && (
             <BorrowingsTab auth={auth} members={members} notify={notify} onDataChanged={refreshOverview} />
+          )}
+          {activeTab === 'reservations' && (
+            <ReservationsTab auth={auth} members={members} notify={notify} onDataChanged={refreshOverview} />
           )}
           {activeTab === 'members' && (
             <MembersTab auth={auth} notify={notify} onDataChanged={refreshOverview} />

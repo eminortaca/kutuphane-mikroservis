@@ -4,5 +4,6 @@ package com.kutuphane.notificationservice.entity;
 public enum NotificationType {
     BOOK_BORROWED,
     BOOK_RETURNED,
-    BOOK_OVERDUE
+    BOOK_OVERDUE,
+    BOOK_AVAILABLE
 }

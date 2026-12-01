@@ -204,4 +204,32 @@ export const api = {
     request(`/api/notifications/${id}/read`, {
       method: 'PUT',
     }),
+
+  // Reservations
+  getReservations: ({ status = '', memberId = '', bookId = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (memberId !== '' && memberId !== null && memberId !== undefined) {
+      params.set('memberId', String(memberId));
+    }
+    if (bookId !== '' && bookId !== null && bookId !== undefined) {
+      params.set('bookId', String(bookId));
+    }
+    const qs = params.toString();
+    return request(`/api/reservations${qs ? `?${qs}` : ''}`);
+  },
+
+  createReservation: ({ bookId, memberId }) => {
+    const params = new URLSearchParams();
+    params.set('bookId', String(bookId));
+    params.set('memberId', String(memberId));
+    return request(`/api/reservations?${params.toString()}`, {
+      method: 'POST',
+    });
+  },
+
+  cancelReservation: (id) =>
+    request(`/api/reservations/${id}/cancel`, {
+      method: 'PUT',
+    }),
 };

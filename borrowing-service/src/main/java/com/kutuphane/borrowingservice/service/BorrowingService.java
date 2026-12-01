@@ -38,6 +38,7 @@ public class BorrowingService {
     private final BookClient bookClient;
     private final MemberClient memberClient;
     private final BorrowingEventPublisher eventPublisher;
+    private final ReservationService reservationService;
 
     @Value("${borrowing.default-duration-days:14}")
     private int defaultDurationDays;
@@ -87,6 +88,7 @@ public class BorrowingService {
 
         try {
             Borrowing saved = borrowingRepository.save(borrowing);
+            reservationService.markReservationFulfilledIfPresent(memberId, bookId);
             eventPublisher.publishBookBorrowed(saved);
             return saved;
         } catch (Exception ex) {
@@ -151,6 +153,7 @@ public class BorrowingService {
         try {
             Borrowing saved = borrowingRepository.save(borrowing);
             eventPublisher.publishBookReturned(saved);
+            reservationService.notifyNextWaitingMember(saved.getBookId());
             return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             // TELAFİ: Stok artırıldı ama eşzamanlı iade çakıştı -> artırılan stoğu geri düşür ve 409 fırlat

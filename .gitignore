@@ -1,0 +1,26 @@
+# Maven derleme çıktıları
+target/
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Frontend (React / Vite)
+frontend/node_modules/
+frontend/dist/
+.env
+.env.local
+
+# IntelliJ IDEA / Editör dosyaları
+.idea/workspace.xml
+.idea/shelf/
+.idea/httpRequests/
+.idea/dataSources/
+.idea/dataSources.local.xml
+*.iml
+*.iws
+*.ipr
+.vscode/
+
+# İşletim sistemi ve log dosyaları
+.DS_Store
+Thumbs.db
+*.log

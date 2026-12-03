@@ -1,6 +1,0 @@
-com\kutuphane\notificationservice\controller\NotificationControllerTest.class
-com\kutuphane\notificationservice\service\NotificationServiceTest.class
-com\kutuphane\notificationservice\NotificationServiceApplicationTests.class
-com\kutuphane\notificationservice\config\RabbitMqConfigTest.class
-com\kutuphane\notificationservice\config\GatewaySecretFilterTest.class
-com\kutuphane\notificationservice\event\BorrowingEventListenerTest.class

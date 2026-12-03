@@ -218,4 +218,22 @@ class BorrowingServiceTest {
         assertThrows(BorrowingAccessDeniedException.class,
                 () -> borrowingService.getBorrowingById(1L, "MEMBER", 2L));
     }
+
+    @Test
+    void borrowBook_whenMemberProvidesDurationDays_shouldThrowAccessDenied() {
+        assertThrows(BorrowingAccessDeniedException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, 30, "MEMBER"));
+
+        verify(bookClient, never()).decreaseStock(anyLong());
+    }
+
+    @Test
+    void borrowBook_whenDurationDaysOutOfRange_shouldThrowIllegalArgument() {
+        assertThrows(IllegalArgumentException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, 3650, "ADMIN"));
+        assertThrows(IllegalArgumentException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, -3, "LIBRARIAN"));
+
+        verify(bookClient, never()).decreaseStock(anyLong());
+    }
 }

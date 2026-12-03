@@ -229,6 +229,36 @@ class JwtAuthGatewayFilterTest {
         assertNull(exchange.getResponse().getStatusCode());
     }
 
+    @Test
+    void memberBorrowingWithCustomDurationDays_shouldReturn403() {
+        String memberToken = jwtService.generateToken("member1", "MEMBER", 1L);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/borrowings?bookId=1&memberId=1&durationDays=3650")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)
+                        .build());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        filter.filter(exchange, passThroughChain(forwarded)).block();
+
+        assertNull(forwarded.get());
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+    }
+
+    @Test
+    void adminBorrowingWithCustomDurationDays_shouldPassThrough() {
+        String adminToken = jwtService.generateToken("admin", "ADMIN", null);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/borrowings?bookId=1&memberId=1&durationDays=30")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .build());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        filter.filter(exchange, passThroughChain(forwarded)).block();
+
+        assertNotNull(forwarded.get());
+        assertNull(exchange.getResponse().getStatusCode());
+    }
+
     private GatewayFilterChain passThroughChain(AtomicReference<ServerWebExchange> captured) {
         return ex -> {
             captured.set(ex);

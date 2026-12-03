@@ -38,7 +38,7 @@ class BorrowingControllerTest {
     void borrowBook_whenValid_shouldReturn201() throws Exception {
         Borrowing saved = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet Yılmaz",
                 LocalDate.now(), LocalDate.now().plusDays(14), null, 0, 0.0, BorrowingStatus.BORROWED);
-        when(borrowingService.borrowBook(10L, 1L, null, null)).thenReturn(saved);
+        when(borrowingService.borrowBook(10L, 1L, null, null, null)).thenReturn(saved);
 
         mockMvc.perform(post("/api/borrowings")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
@@ -51,8 +51,43 @@ class BorrowingControllerTest {
     }
 
     @Test
+    void borrowBook_whenDurationDaysOutOfRange_shouldReturn400() throws Exception {
+        mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .param("bookId", "10")
+                        .param("memberId", "1")
+                        .param("durationDays", "3650"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .param("bookId", "10")
+                        .param("memberId", "1")
+                        .param("durationDays", "-5"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void borrowBook_whenMemberProvidesDurationDays_shouldReturn403() throws Exception {
+        when(borrowingService.borrowBook(10L, 1L, null, 30, "MEMBER"))
+                .thenThrow(new BorrowingAccessDeniedException(
+                        "Ödünç süresini (durationDays) yalnızca ADMIN veya LIBRARIAN değiştirebilir!"));
+
+        mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .header("X-Auth-Role", "MEMBER")
+                        .param("bookId", "10")
+                        .param("memberId", "1")
+                        .param("durationDays", "30"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
     void borrowBook_whenRuleViolated_shouldReturn409() throws Exception {
-        when(borrowingService.borrowBook(10L, 1L, null, null))
+        when(borrowingService.borrowBook(10L, 1L, null, null, null))
                 .thenThrow(new BorrowingRuleViolationException("Bir üye aynı anda en fazla 3 kitap ödünç alabilir!"));
 
         mockMvc.perform(post("/api/borrowings")
@@ -66,7 +101,7 @@ class BorrowingControllerTest {
 
     @Test
     void borrowBook_whenBookServiceDown_shouldReturn503() throws Exception {
-        when(borrowingService.borrowBook(10L, 1L, null, null))
+        when(borrowingService.borrowBook(10L, 1L, null, null, null))
                 .thenThrow(new BookServiceUnavailableException("Kitap servisine şu an ulaşılamıyor"));
 
         mockMvc.perform(post("/api/borrowings")

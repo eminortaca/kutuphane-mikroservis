@@ -165,6 +165,9 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
                             : "ait ödünç kayıtlarını görüntüleyebilir";
                     return "Üyeler yalnızca kendi memberId'leri (" + user.memberId() + ") " + action + "!";
                 }
+                if (HttpMethod.POST.equals(method) && queryParams.containsKey("durationDays")) {
+                    return "Ödünç süresini (durationDays) yalnızca ADMIN veya LIBRARIAN değiştirebilir!";
+                }
             }
             return null;
         }

@@ -3,6 +3,8 @@ package com.kutuphane.borrowingservice.controller;
 import com.kutuphane.borrowingservice.dto.BorrowingResponse;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
 import com.kutuphane.borrowingservice.service.BorrowingService;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -28,9 +30,12 @@ public class BorrowingController {
             @RequestParam @NotNull(message = "Kitap ID belirtilmelidir!") @Positive(message = "Kitap ID pozitif bir sayı olmalıdır!") Long bookId,
             @RequestParam(required = false) @Positive(message = "Üye ID pozitif bir sayı olmalıdır!") Long memberId,
             @RequestParam(required = false) String borrowerName,
-            @RequestParam(required = false) Integer durationDays) {
+            @RequestParam(required = false)
+            @Min(value = 1, message = "Ödünç süresi en az 1 gün olmalıdır!")
+            @Max(value = 60, message = "Ödünç süresi en fazla 60 gün olabilir!") Integer durationDays,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
         BorrowingResponse created = BorrowingResponse.from(
-                borrowingService.borrowBook(bookId, memberId, borrowerName, durationDays));
+                borrowingService.borrowBook(bookId, memberId, borrowerName, durationDays, authRole));
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}")
                 .buildAndExpand(created.id())

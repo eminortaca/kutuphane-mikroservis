@@ -167,7 +167,7 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
       const res = await api.borrowBook({
         bookId: borrowTarget.id,
         memberId: Number(borrowMemberId),
-        durationDays: borrowDays ? Number(borrowDays) : undefined,
+        durationDays: isStaff && borrowDays ? Number(borrowDays) : undefined,
       });
       notify(`"${borrowTarget.title}" ödünç alındı.`, 'success', res.correlationId);
       setBorrowTarget(null);
@@ -491,17 +491,24 @@ export default function BooksTab({ auth, members, notify, onDataChanged }) {
                   )}
                 </div>
 
-                <div className="field">
-                  <label>Ödünç Süresi (Gün)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    min="1"
-                    max="60"
-                    value={borrowDays}
-                    onChange={(e) => setBorrowDays(e.target.value)}
-                  />
-                </div>
+                {isStaff ? (
+                  <div className="field">
+                    <label>Ödünç Süresi (Gün, 1–60)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={borrowDays}
+                      onChange={(e) => setBorrowDays(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12.5, color: '#64748b' }}>
+                    Standart ödünç süresi: <strong>14 gün</strong> (özel süre yalnızca yetkili tarafından
+                    belirlenebilir).
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setBorrowTarget(null)}>

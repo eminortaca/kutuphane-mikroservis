@@ -33,6 +33,8 @@ public class BorrowingService {
 
     private static final List<BorrowingStatus> ACTIVE_STATUSES =
             List.of(BorrowingStatus.BORROWED, BorrowingStatus.OVERDUE);
+    private static final int MIN_DURATION_DAYS = 1;
+    private static final int MAX_DURATION_DAYS = 60;
 
     private final BorrowingRepository borrowingRepository;
     private final BookClient bookClient;
@@ -54,8 +56,22 @@ public class BorrowingService {
 
     // Kitap ödünç alma işlemi
     public Borrowing borrowBook(Long bookId, Long memberId, String borrowerName, Integer durationDays) {
+        return borrowBook(bookId, memberId, borrowerName, durationDays, null);
+    }
+
+    public Borrowing borrowBook(Long bookId, Long memberId, String borrowerName, Integer durationDays, String authRole) {
         if (memberId == null && (borrowerName == null || borrowerName.isBlank())) {
             throw new IllegalArgumentException("Üye ID (memberId) veya ödünç alan adı (borrowerName) belirtilmelidir!");
+        }
+        if (durationDays != null) {
+            if ("MEMBER".equalsIgnoreCase(authRole)) {
+                throw new BorrowingAccessDeniedException(
+                        "Ödünç süresini (durationDays) yalnızca ADMIN veya LIBRARIAN değiştirebilir!");
+            }
+            if (durationDays < MIN_DURATION_DAYS || durationDays > MAX_DURATION_DAYS) {
+                throw new IllegalArgumentException(
+                        "Ödünç süresi " + MIN_DURATION_DAYS + " ile " + MAX_DURATION_DAYS + " gün arasında olmalıdır!");
+            }
         }
 
         // Gecikmiş kayıtların güncel olduğundan emin ol

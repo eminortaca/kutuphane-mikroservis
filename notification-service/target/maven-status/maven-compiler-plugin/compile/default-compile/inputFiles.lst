@@ -1,4 +1,5 @@
 C:\Users\ASUS\Desktop\kutuphane-mikroservis\notification-service\src\main\java\com\kutuphane\notificationservice\config\CorrelationIdFilter.java
+C:\Users\ASUS\Desktop\kutuphane-mikroservis\notification-service\src\main\java\com\kutuphane\notificationservice\config\GatewaySecretFilter.java
 C:\Users\ASUS\Desktop\kutuphane-mikroservis\notification-service\src\main\java\com\kutuphane\notificationservice\config\RabbitMqConfig.java
 C:\Users\ASUS\Desktop\kutuphane-mikroservis\notification-service\src\main\java\com\kutuphane\notificationservice\controller\NotificationController.java
 C:\Users\ASUS\Desktop\kutuphane-mikroservis\notification-service\src\main\java\com\kutuphane\notificationservice\dto\NotificationResponse.java

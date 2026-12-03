@@ -9,7 +9,6 @@ services:
     image: rabbitmq:4-management-alpine
     container_name: rabbitmq
     ports:
-      - "5672:5672"
       - "15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
@@ -20,31 +19,31 @@ services:
   book-service:
     build: ./book-service
     container_name: book-service
-    ports:
-      - "8081:8081"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
     depends_on:
       - discovery-server
 
   member-service:
     build: ./member-service
     container_name: member-service
-    ports:
-      - "8083:8083"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
     depends_on:
       - discovery-server
 
   borrowing-service:
     build: ./borrowing-service
     container_name: borrowing-service
-    ports:
-      - "8082:8082"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - RABBITMQ_HOST=rabbitmq
+      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
     depends_on:
       - discovery-server
       - rabbitmq
@@ -52,11 +51,10 @@ services:
   notification-service:
     build: ./notification-service
     container_name: notification-service
-    ports:
-      - "8084:8084"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - RABBITMQ_HOST=rabbitmq
+      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
     depends_on:
       - discovery-server
       - rabbitmq
@@ -68,6 +66,7 @@ services:
       - "8080:8080"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
     depends_on:
       - discovery-server
 

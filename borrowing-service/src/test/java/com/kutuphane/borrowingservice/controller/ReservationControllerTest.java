@@ -1,5 +1,6 @@
 package com.kutuphane.borrowingservice.controller;
 
+import com.kutuphane.borrowingservice.config.GatewaySecretFilter;
 import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.entity.ReservationStatus;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
@@ -21,6 +22,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(ReservationController.class)
 class ReservationControllerTest {
 
+    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -34,6 +37,7 @@ class ReservationControllerTest {
         when(reservationService.createReservation(10L, 1L)).thenReturn(saved);
 
         mockMvc.perform(post("/api/reservations")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .param("bookId", "10")
                         .param("memberId", "1"))
                 .andExpect(status().isCreated())
@@ -48,6 +52,7 @@ class ReservationControllerTest {
                 .thenThrow(new BorrowingAccessDeniedException("Bu rezervasyonu iptal etme yetkiniz yok!"));
 
         mockMvc.perform(put("/api/reservations/7/cancel")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
                         .header("X-Auth-Member-Id", "2"))
                 .andExpect(status().isForbidden())

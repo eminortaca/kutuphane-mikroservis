@@ -1,5 +1,7 @@
 package com.kutuphane.apigateway.security;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
@@ -25,12 +27,26 @@ import java.util.Map;
 @Component
 public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
 
+    public static final String GATEWAY_SECRET_HEADER = "X-Gateway-Secret";
+    public static final String INTERNAL_SECRET_HEADER = "X-Internal-Secret";
+    private static final String DEFAULT_GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     private final JwtService jwtService;
     private final ObjectMapper objectMapper;
+    private final String gatewaySecret;
 
     public JwtAuthGatewayFilter(JwtService jwtService, ObjectMapper objectMapper) {
+        this(jwtService, objectMapper, DEFAULT_GATEWAY_SECRET);
+    }
+
+    @Autowired
+    public JwtAuthGatewayFilter(
+            JwtService jwtService,
+            ObjectMapper objectMapper,
+            @Value("${security.gateway.secret:" + DEFAULT_GATEWAY_SECRET + "}") String gatewaySecret) {
         this.jwtService = jwtService;
         this.objectMapper = objectMapper;
+        this.gatewaySecret = gatewaySecret;
     }
 
     @Override
@@ -51,10 +67,16 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        // 2. Katalog okuma (GET /api/books ve GET /api/books/{id}) herkese açık
+        // 2. Katalog okuma (GET /api/books ve GET /api/books/{id}) herkese açık; ancak servis erişimi için X-Gateway-Secret eklenir
         if (HttpMethod.GET.equals(method)
                 && (path.equals("/api/books") || path.startsWith("/api/books/"))) {
-            return chain.filter(exchange);
+            ServerHttpRequest publicRequest = request.mutate()
+                    .headers(headers -> {
+                        stripSpoofedHeaders(headers);
+                        headers.set(GATEWAY_SECRET_HEADER, gatewaySecret);
+                    })
+                    .build();
+            return chain.filter(exchange.mutate().request(publicRequest).build());
         }
 
         // 3. Diğer tüm /api/** istekleri için geçerli JWT zorunlu
@@ -77,12 +99,11 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return writeError(exchange, HttpStatus.FORBIDDEN, forbiddenReason);
         }
 
-        // 5. İstemcinin göndermiş olabileceği sahte kimlik başlıklarını temizle ve doğrulanmış kimliği ekle
+        // 5. İstemcinin göndermiş olabileceği sahte kimlik/gateway başlıklarını temizle ve doğrulanmış kimliği ekle
         ServerHttpRequest mutatedRequest = request.mutate()
                 .headers(headers -> {
-                    headers.remove("X-Auth-User");
-                    headers.remove("X-Auth-Role");
-                    headers.remove("X-Auth-Member-Id");
+                    stripSpoofedHeaders(headers);
+                    headers.set(GATEWAY_SECRET_HEADER, gatewaySecret);
                     headers.set("X-Auth-User", user.username());
                     headers.set("X-Auth-Role", user.role());
                     if (user.memberId() != null) {
@@ -92,6 +113,14 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
                 .build();
 
         return chain.filter(exchange.mutate().request(mutatedRequest).build());
+    }
+
+    private void stripSpoofedHeaders(HttpHeaders headers) {
+        headers.remove("X-Auth-User");
+        headers.remove("X-Auth-Role");
+        headers.remove("X-Auth-Member-Id");
+        headers.remove(GATEWAY_SECRET_HEADER);
+        headers.remove(INTERNAL_SECRET_HEADER);
     }
 
     private String checkAuthorizationError(

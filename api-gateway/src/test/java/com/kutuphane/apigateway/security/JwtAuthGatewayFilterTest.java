@@ -24,14 +24,23 @@ class JwtAuthGatewayFilterTest {
     private final JwtAuthGatewayFilter filter = new JwtAuthGatewayFilter(jwtService, objectMapper);
 
     @Test
-    void publicBookGet_withoutToken_shouldPassThrough() {
-        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/books").build());
+    void publicBookGet_withoutToken_shouldPassThroughWithGatewaySecretAndStripSpoofedHeaders() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/books")
+                        .header("X-Auth-Role", "ADMIN")
+                        .header(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER, "fake-secret")
+                        .header(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER, "fake-internal")
+                        .build());
         AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
 
         filter.filter(exchange, passThroughChain(forwarded)).block();
 
         assertNotNull(forwarded.get());
         assertNull(exchange.getResponse().getStatusCode());
+        HttpHeaders forwardedHeaders = forwarded.get().getRequest().getHeaders();
+        assertEquals("kutuphane-gateway-secret-2026", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+        assertNull(forwardedHeaders.getFirst("X-Auth-Role"));
+        assertNull(forwardedHeaders.getFirst(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER));
     }
 
     @Test
@@ -61,12 +70,14 @@ class JwtAuthGatewayFilterTest {
     }
 
     @Test
-    void adminCreatingBook_shouldPassAndSetAuthHeaders() {
+    void adminCreatingBook_shouldPassAndSetAuthAndGatewayHeaders() {
         String adminToken = jwtService.generateToken("admin", "ADMIN", null);
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.post("/api/books")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .header("X-Auth-Role", "FAKE_ROLE")
+                        .header(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER, "fake-secret")
+                        .header(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER, "fake-internal")
                         .build());
         AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
 
@@ -76,6 +87,8 @@ class JwtAuthGatewayFilterTest {
         HttpHeaders forwardedHeaders = forwarded.get().getRequest().getHeaders();
         assertEquals("admin", forwardedHeaders.getFirst("X-Auth-User"));
         assertEquals("ADMIN", forwardedHeaders.getFirst("X-Auth-Role"));
+        assertEquals("kutuphane-gateway-secret-2026", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+        assertNull(forwardedHeaders.getFirst(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER));
     }
 
     @Test

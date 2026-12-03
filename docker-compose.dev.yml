@@ -1,0 +1,24 @@
+# Geliştirme ortamı için arka plan servislerinin H2 Console / Swagger UI / AMQP portlarını
+# yalnızca localhost (127.0.0.1) üzerinden açar.
+# Kullanım: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+services:
+  rabbitmq:
+    ports:
+      - "127.0.0.1:5672:5672"
+
+  book-service:
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  borrowing-service:
+    ports:
+      - "127.0.0.1:8082:8082"
+
+  member-service:
+    ports:
+      - "127.0.0.1:8083:8083"
+
+  notification-service:
+    ports:
+      - "127.0.0.1:8084:8084"

@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.kutuphane.notificationservice.NotificationServiceApplicationTests
 -------------------------------------------------------------------------------
-Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.094 s -- in com.kutuphane.notificationservice.NotificationServiceApplicationTests
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 8.063 s -- in com.kutuphane.notificationservice.NotificationServiceApplicationTests

@@ -1,5 +1,6 @@
 package com.kutuphane.notificationservice.controller;
 
+import com.kutuphane.notificationservice.config.GatewaySecretFilter;
 import com.kutuphane.notificationservice.entity.Notification;
 import com.kutuphane.notificationservice.entity.NotificationType;
 import com.kutuphane.notificationservice.exception.NotificationAccessDeniedException;
@@ -21,6 +22,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(NotificationController.class)
 class NotificationControllerTest {
 
+    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -33,7 +36,9 @@ class NotificationControllerTest {
                 NotificationType.BOOK_BORROWED, "Ödünç alındı", false, LocalDateTime.now(), "cid-1");
         when(notificationService.getNotifications(1L, false)).thenReturn(List.of(item));
 
-        mockMvc.perform(get("/api/notifications").param("memberId", "1"))
+        mockMvc.perform(get("/api/notifications")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .param("memberId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].type").value("BOOK_BORROWED"))
@@ -46,6 +51,7 @@ class NotificationControllerTest {
                 .thenThrow(new NotificationAccessDeniedException("Bu bildirimi güncelleme yetkiniz yok!"));
 
         mockMvc.perform(put("/api/notifications/1/read")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
                         .header("X-Auth-Member-Id", "2"))
                 .andExpect(status().isForbidden())

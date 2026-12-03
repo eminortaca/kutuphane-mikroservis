@@ -1,5 +1,6 @@
 package com.kutuphane.borrowingservice.controller;
 
+import com.kutuphane.borrowingservice.config.GatewaySecretFilter;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
 import com.kutuphane.borrowingservice.exception.BookAlreadyReturnedException;
@@ -25,6 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(BorrowingController.class)
 class BorrowingControllerTest {
 
+    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -38,6 +41,7 @@ class BorrowingControllerTest {
         when(borrowingService.borrowBook(10L, 1L, null, null)).thenReturn(saved);
 
         mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .param("bookId", "10")
                         .param("memberId", "1"))
                 .andExpect(status().isCreated())
@@ -52,6 +56,7 @@ class BorrowingControllerTest {
                 .thenThrow(new BorrowingRuleViolationException("Bir üye aynı anda en fazla 3 kitap ödünç alabilir!"));
 
         mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .param("bookId", "10")
                         .param("memberId", "1"))
                 .andExpect(status().isConflict())
@@ -65,6 +70,7 @@ class BorrowingControllerTest {
                 .thenThrow(new BookServiceUnavailableException("Kitap servisine şu an ulaşılamıyor"));
 
         mockMvc.perform(post("/api/borrowings")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .param("bookId", "10")
                         .param("memberId", "1"))
                 .andExpect(status().isServiceUnavailable())
@@ -76,7 +82,8 @@ class BorrowingControllerTest {
     void returnBook_whenAlreadyReturned_shouldReturn409() throws Exception {
         when(borrowingService.returnBook(1L, null, null)).thenThrow(new BookAlreadyReturnedException(1L));
 
-        mockMvc.perform(put("/api/borrowings/1/return"))
+        mockMvc.perform(put("/api/borrowings/1/return")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("Bu kitap zaten iade edilmiş! Ödünç ID: 1"));
@@ -88,6 +95,7 @@ class BorrowingControllerTest {
                 .thenThrow(new BorrowingAccessDeniedException("Bu ödünç kaydına erişim yetkiniz yok!"));
 
         mockMvc.perform(put("/api/borrowings/1/return")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
                         .header("X-Auth-Member-Id", "2"))
                 .andExpect(status().isForbidden())
@@ -101,7 +109,8 @@ class BorrowingControllerTest {
         when(borrowingService.renewBorrowing(1L, null, null))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Borrowing.class, 1L));
 
-        mockMvc.perform(put("/api/borrowings/1/renew"))
+        mockMvc.perform(put("/api/borrowings/1/renew")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));

@@ -1,5 +1,6 @@
 package com.kutuphane.bookservice.controller;
 
+import com.kutuphane.bookservice.config.GatewaySecretFilter;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
 import com.kutuphane.bookservice.exception.BookNotFoundException;
@@ -25,6 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(BookController.class)
 class BookControllerTest {
 
+    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -37,6 +40,7 @@ class BookControllerTest {
         when(bookService.createBook(any())).thenReturn(saved);
 
         mockMvc.perform(post("/api/books")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -59,6 +63,7 @@ class BookControllerTest {
     @Test
     void createBook_whenInvalid_shouldReturn400WithErrorResponse() throws Exception {
         mockMvc.perform(post("/api/books")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -80,7 +85,8 @@ class BookControllerTest {
         when(bookService.searchBooks(null, null, null, 0, 20))
                 .thenReturn(new PageImpl<>(List.of(book), PageRequest.of(0, 20), 1));
 
-        mockMvc.perform(get("/api/books"))
+        mockMvc.perform(get("/api/books")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Total-Count", "1"))
                 .andExpect(header().string("X-Total-Pages", "1"))
@@ -91,7 +97,8 @@ class BookControllerTest {
     void getBookById_whenNotFound_shouldReturn404() throws Exception {
         when(bookService.getBookById(99L)).thenThrow(new BookNotFoundException(99L));
 
-        mockMvc.perform(get("/api/books/99"))
+        mockMvc.perform(get("/api/books/99")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.message").value("Kitap bulunamadı! ID: 99"));
@@ -102,7 +109,8 @@ class BookControllerTest {
         doThrow(new BookInUseException("Bu kitabın şu anda ödünçte olan 1 kopyası bulunduğu için silinemez!"))
                 .when(bookService).deleteBook(1L);
 
-        mockMvc.perform(delete("/api/books/1"))
+        mockMvc.perform(delete("/api/books/1")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));

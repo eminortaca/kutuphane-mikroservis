@@ -1,5 +1,6 @@
 package com.kutuphane.memberservice.controller;
 
+import com.kutuphane.memberservice.config.GatewaySecretFilter;
 import com.kutuphane.memberservice.entity.Member;
 import com.kutuphane.memberservice.entity.MemberStatus;
 import com.kutuphane.memberservice.exception.DuplicateEmailException;
@@ -24,6 +25,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(MemberController.class)
 class MemberControllerTest {
 
+    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -36,6 +39,7 @@ class MemberControllerTest {
         when(memberService.createMember(any())).thenReturn(saved);
 
         mockMvc.perform(post("/api/members")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -53,6 +57,7 @@ class MemberControllerTest {
     @Test
     void createMember_whenInvalidEmail_shouldReturn400() throws Exception {
         mockMvc.perform(post("/api/members")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -71,6 +76,7 @@ class MemberControllerTest {
         when(memberService.createMember(any())).thenThrow(new DuplicateEmailException("ahmet@example.com"));
 
         mockMvc.perform(post("/api/members")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -88,7 +94,8 @@ class MemberControllerTest {
     void getMemberById_whenNotFound_shouldReturn404() throws Exception {
         when(memberService.getMemberById(99L)).thenThrow(new MemberNotFoundException(99L));
 
-        mockMvc.perform(get("/api/members/99"))
+        mockMvc.perform(get("/api/members/99")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.message").value("Üye bulunamadı! ID: 99"));

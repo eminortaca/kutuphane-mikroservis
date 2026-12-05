@@ -39,7 +39,6 @@ services:
     build: ./book-service
     container_name: book-service
     environment:
-      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -57,7 +56,6 @@ services:
     build: ./member-service
     container_name: member-service
     environment:
-      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -75,7 +73,6 @@ services:
     build: ./borrowing-service
     container_name: borrowing-service
     environment:
-      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
@@ -98,7 +95,6 @@ services:
     build: ./notification-service
     container_name: notification-service
     environment:
-      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432

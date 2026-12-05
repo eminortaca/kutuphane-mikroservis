@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class InternalAuthFeignInterceptor implements RequestInterceptor {
 
-    @Value("${internal.api.secret:kutuphane-internal-secret-2026}")
+    @Value("${internal.api.secret}")
     private String internalSecret;
 
     @Override

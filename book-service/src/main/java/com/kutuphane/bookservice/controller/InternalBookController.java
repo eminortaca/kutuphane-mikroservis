@@ -20,7 +20,7 @@ public class InternalBookController {
 
     private final BookService bookService;
 
-    @Value("${internal.api.secret:kutuphane-internal-secret-2026}")
+    @Value("${internal.api.secret}")
     private String internalSecret;
 
     // Rezervasyon kontrolü için tekil kitap ve stok bilgisi getir

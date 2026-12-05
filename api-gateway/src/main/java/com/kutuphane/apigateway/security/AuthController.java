@@ -1,10 +1,13 @@
 package com.kutuphane.apigateway.security;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -30,17 +33,22 @@ public class AuthController {
     ) {
     }
 
-    private static final Map<String, DemoUser> DEMO_USERS = Map.of(
-            "admin", new DemoUser("admin", "admin123", "ADMIN", null),
-            "librarian", new DemoUser("librarian", "lib123", "LIBRARIAN", null),
-            "member1", new DemoUser("member1", "member123", "MEMBER", 1L),
-            "member2", new DemoUser("member2", "member123", "MEMBER", 2L)
-    );
-
     private final JwtService jwtService;
+    private final Map<String, DemoUser> demoUsers;
 
-    public AuthController(JwtService jwtService) {
+    public AuthController(
+            JwtService jwtService,
+            @Value("${security.demo-users.admin-password}") String adminPassword,
+            @Value("${security.demo-users.librarian-password}") String librarianPassword,
+            @Value("${security.demo-users.member1-password}") String member1Password,
+            @Value("${security.demo-users.member2-password}") String member2Password) {
         this.jwtService = jwtService;
+        this.demoUsers = Map.of(
+                "admin", new DemoUser("admin", adminPassword, "ADMIN", null),
+                "librarian", new DemoUser("librarian", librarianPassword, "LIBRARIAN", null),
+                "member1", new DemoUser("member1", member1Password, "MEMBER", 1L),
+                "member2", new DemoUser("member2", member2Password, "MEMBER", 2L)
+        );
     }
 
     @PostMapping("/login")
@@ -49,8 +57,8 @@ public class AuthController {
             return unauthorized("Kullanıcı adı ve şifre zorunludur!");
         }
 
-        DemoUser user = DEMO_USERS.get(request.username().trim());
-        if (user == null || !user.password().equals(request.password())) {
+        DemoUser user = demoUsers.get(request.username().trim());
+        if (user == null || !matchesPassword(request.password(), user.password())) {
             return unauthorized("Kullanıcı adı veya şifre hatalı!");
         }
 
@@ -63,6 +71,15 @@ public class AuthController {
                 user.role(),
                 user.memberId()
         ));
+    }
+
+    private boolean matchesPassword(String incoming, String expected) {
+        if (incoming == null || expected == null || expected.isBlank()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                incoming.getBytes(StandardCharsets.UTF_8),
+                expected.getBytes(StandardCharsets.UTF_8));
     }
 
     @GetMapping("/me")

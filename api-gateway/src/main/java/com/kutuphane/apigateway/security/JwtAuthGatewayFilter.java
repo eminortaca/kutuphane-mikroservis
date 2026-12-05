@@ -1,6 +1,5 @@
 package com.kutuphane.apigateway.security;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -29,21 +28,15 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
 
     public static final String GATEWAY_SECRET_HEADER = "X-Gateway-Secret";
     public static final String INTERNAL_SECRET_HEADER = "X-Internal-Secret";
-    private static final String DEFAULT_GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
 
     private final JwtService jwtService;
     private final ObjectMapper objectMapper;
     private final String gatewaySecret;
 
-    public JwtAuthGatewayFilter(JwtService jwtService, ObjectMapper objectMapper) {
-        this(jwtService, objectMapper, DEFAULT_GATEWAY_SECRET);
-    }
-
-    @Autowired
     public JwtAuthGatewayFilter(
             JwtService jwtService,
             ObjectMapper objectMapper,
-            @Value("${security.gateway.secret:" + DEFAULT_GATEWAY_SECRET + "}") String gatewaySecret) {
+            @Value("${security.gateway.secret}") String gatewaySecret) {
         this.jwtService = jwtService;
         this.objectMapper = objectMapper;
         this.gatewaySecret = gatewaySecret;

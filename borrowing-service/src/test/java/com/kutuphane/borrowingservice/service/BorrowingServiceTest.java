@@ -6,6 +6,8 @@ import com.kutuphane.borrowingservice.dto.BookDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import com.kutuphane.borrowingservice.entity.Reservation;
+import com.kutuphane.borrowingservice.entity.ReservationStatus;
 import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingFailedException;
@@ -18,8 +20,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +51,9 @@ class BorrowingServiceTest {
     @Mock
     private ReservationService reservationService;
 
+    @Mock
+    private TransactionTemplate transactionTemplate;
+
     @InjectMocks
     private BorrowingService borrowingService;
 
@@ -55,6 +64,8 @@ class BorrowingServiceTest {
         ReflectionTestUtils.setField(borrowingService, "maxActivePerMember", 3);
         ReflectionTestUtils.setField(borrowingService, "dailyLateFee", 5.0);
         lenient().when(borrowingRepository.findByStatusIn(anyCollection())).thenReturn(List.of());
+        lenient().when(transactionTemplate.execute(any()))
+                .thenAnswer(inv -> inv.<TransactionCallback<?>>getArgument(0).doInTransaction(mock(TransactionStatus.class)));
     }
 
     @Test
@@ -235,5 +246,60 @@ class BorrowingServiceTest {
                 () -> borrowingService.borrowBook(10L, 1L, null, -3, "LIBRARIAN"));
 
         verify(bookClient, never()).decreaseStock(anyLong());
+    }
+
+    @Test
+    void borrowBook_whenReservationUpdateFails_shouldCompensateAndNotPublishEvent() {
+        when(memberClient.getMemberById(1L))
+                .thenReturn(new MemberDto(1L, "Ahmet Yılmaz", "ahmet@example.com", "0555", "ACTIVE"));
+        when(bookClient.decreaseStock(10L))
+                .thenReturn(new BookDto(10L, "Suç ve Ceza", "Dostoyevski", 2));
+        when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> {
+            Borrowing b = inv.getArgument(0);
+            b.setId(1L);
+            return b;
+        });
+        doThrow(new RuntimeException("Rezervasyon kapatma hatası"))
+                .when(reservationService).markReservationFulfilledIfPresent(1L, 10L);
+
+        assertThrows(BorrowingFailedException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, null));
+
+        verify(bookClient).increaseStock(10L);
+        verify(eventPublisher, never()).publishBookBorrowed(any());
+    }
+
+    @Test
+    void returnBook_whenReservationNotificationUpdateFails_shouldCompensateAndNotPublishEvents() {
+        Borrowing existing = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(2), LocalDate.now().plusDays(12), null, 0, 0.0, BorrowingStatus.BORROWED);
+        when(borrowingRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservationService.markNextWaitingMemberNotified(10L))
+                .thenThrow(new RuntimeException("Rezervasyon bildirim güncelleme hatası"));
+
+        assertThrows(BorrowingFailedException.class, () -> borrowingService.returnBook(1L));
+
+        verify(bookClient).increaseStock(10L);
+        verify(bookClient).decreaseStock(10L);
+        verify(eventPublisher, never()).publishBookReturned(any());
+        verify(eventPublisher, never()).publishBookAvailable(any());
+    }
+
+    @Test
+    void returnBook_whenWaitingReservationExists_shouldPublishBothReturnedAndAvailableEvents() {
+        Borrowing existing = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(2), LocalDate.now().plusDays(12), null, 0, 0.0, BorrowingStatus.BORROWED);
+        Reservation notified = new Reservation(5L, 10L, "Suç ve Ceza", 2L, "Ayşe Demir",
+                ReservationStatus.NOTIFIED, LocalDateTime.now().minusHours(1), LocalDateTime.now());
+        when(borrowingRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservationService.markNextWaitingMemberNotified(10L)).thenReturn(Optional.of(notified));
+
+        Borrowing returned = borrowingService.returnBook(1L);
+
+        assertEquals(BorrowingStatus.RETURNED, returned.getStatus());
+        verify(eventPublisher).publishBookReturned(returned);
+        verify(eventPublisher).publishBookAvailable(notified);
     }
 }

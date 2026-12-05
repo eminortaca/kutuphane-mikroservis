@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(NotificationController.class)
 class NotificationControllerTest {
 
-    private static final String GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
+    private static final String GATEWAY_SECRET = "test-gateway-secret";
 
     @Autowired
     private MockMvc mockMvc;

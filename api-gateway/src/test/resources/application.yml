@@ -1,0 +1,19 @@
+spring:
+  config:
+    import: ""
+
+security:
+  jwt:
+    secret: test-jwt-secret-en-az-32-karakter-uzunlugunda
+    expiration-seconds: 3600
+  gateway:
+    secret: test-gateway-secret
+  demo-users:
+    admin-password: test-admin-password
+    librarian-password: test-librarian-password
+    member1-password: test-member1-password
+    member2-password: test-member2-password
+
+eureka:
+  client:
+    enabled: false

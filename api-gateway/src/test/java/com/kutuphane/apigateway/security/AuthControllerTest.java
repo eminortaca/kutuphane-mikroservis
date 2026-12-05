@@ -13,11 +13,16 @@ class AuthControllerTest {
             "test-gizli-anahtar-en-az-32-karakter-uzunlugunda",
             3600,
             new ObjectMapper());
-    private final AuthController authController = new AuthController(jwtService);
+    private final AuthController authController = new AuthController(
+            jwtService,
+            "test-admin-password",
+            "test-librarian-password",
+            "test-member1-password",
+            "test-member2-password");
 
     @Test
     void login_whenValidCredentials_shouldReturn200AndJwtToken() {
-        ResponseEntity<?> response = authController.login(new AuthController.LoginRequest("admin", "admin123"));
+        ResponseEntity<?> response = authController.login(new AuthController.LoginRequest("admin", "test-admin-password"));
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         AuthController.LoginResponse body = assertInstanceOf(AuthController.LoginResponse.class, response.getBody());

@@ -6,6 +6,7 @@ import com.kutuphane.borrowingservice.dto.BookDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BookAlreadyReturnedException;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
@@ -19,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -41,6 +43,10 @@ public class BorrowingService {
     private final MemberClient memberClient;
     private final BorrowingEventPublisher eventPublisher;
     private final ReservationService reservationService;
+    private final TransactionTemplate transactionTemplate;
+
+    private record ReturnTxResult(Borrowing borrowing, Reservation notifiedReservation) {
+    }
 
     @Value("${borrowing.default-duration-days:14}")
     private int defaultDurationDays;
@@ -102,17 +108,23 @@ public class BorrowingService {
         borrowing.setLateFee(isAlreadyOverdue ? calculateLateFee(dueDate, borrowDate) : 0.0);
         borrowing.setStatus(isAlreadyOverdue ? BorrowingStatus.OVERDUE : BorrowingStatus.BORROWED);
 
+        Borrowing saved;
         try {
-            Borrowing saved = borrowingRepository.save(borrowing);
-            reservationService.markReservationFulfilledIfPresent(memberId, bookId);
-            eventPublisher.publishBookBorrowed(saved);
-            return saved;
+            saved = transactionTemplate.execute(status -> {
+                Borrowing persisted = borrowingRepository.save(borrowing);
+                reservationService.markReservationFulfilledIfPresent(memberId, bookId);
+                return persisted;
+            });
         } catch (Exception ex) {
-            // 4. ADIM (TELAFİ): Stok düştü ama kayıt yazılamadı!
+            // 4. ADIM (TELAFİ): Stok düştü ama yerel DB işlemi başarısız (transaction rollback edildi) -> stoğu geri ver!
             log.error("Ödünç kaydı yazılamadı, stok geri veriliyor. bookId={}", bookId, ex);
             compensateIncreaseStock(bookId);
             throw new BorrowingFailedException("Ödünç alma kaydı oluşturulamadı, işlem geri alındı.");
         }
+
+        // Olay yayını veritabanı commit edildikten sonra yapılır; RabbitMQ hatası Saga telafisini tetiklemez.
+        eventPublisher.publishBookBorrowed(saved);
+        return saved;
     }
 
     // Ödünç süresini uzatma (max 1 kez)
@@ -166,24 +178,34 @@ public class BorrowingService {
         borrowing.setReturnDate(returnDate);
         borrowing.setLateFee(calculateLateFee(borrowing.getDueDate(), returnDate));
 
+        ReturnTxResult returnResult;
         try {
-            Borrowing saved = borrowingRepository.save(borrowing);
-            eventPublisher.publishBookReturned(saved);
-            reservationService.notifyNextWaitingMember(saved.getBookId());
-            return saved;
+            returnResult = transactionTemplate.execute(status -> {
+                Borrowing persisted = borrowingRepository.save(borrowing);
+                Reservation notified = reservationService.markNextWaitingMemberNotified(persisted.getBookId())
+                        .orElse(null);
+                return new ReturnTxResult(persisted, notified);
+            });
         } catch (ObjectOptimisticLockingFailureException ex) {
-            // TELAFİ: Stok artırıldı ama eşzamanlı iade çakıştı -> artırılan stoğu geri düşür ve 409 fırlat
+            // TELAFİ: Stok artırıldı ama eşzamanlı iade çakıştı (transaction rollback edildi) -> artırılan stoğu geri düşür ve 409 fırlat
             log.error("Eşzamanlı iade çakışması, stok tekrar düşürülüyor. borrowingId={}, bookId={}",
                     borrowingId, borrowing.getBookId(), ex);
             compensateDecreaseStock(borrowing.getBookId());
             throw ex;
         } catch (Exception ex) {
-            // TELAFİ: Stok artırıldı ama iade kaydı güncellenemedi -> artırılan stoğu geri düşür
+            // TELAFİ: Stok artırıldı ama yerel DB işlemi başarısız (transaction rollback edildi) -> artırılan stoğu geri düşür
             log.error("İade kaydı güncellenemedi, stok tekrar düşürülüyor. borrowingId={}, bookId={}",
                     borrowingId, borrowing.getBookId(), ex);
             compensateDecreaseStock(borrowing.getBookId());
             throw new BorrowingFailedException("Kitap iade kaydı güncellenemedi, işlem geri alındı.");
         }
+
+        // Olay yayınları veritabanı commit edildikten sonra yapılır.
+        eventPublisher.publishBookReturned(returnResult.borrowing());
+        if (returnResult.notifiedReservation() != null) {
+            eventPublisher.publishBookAvailable(returnResult.notifiedReservation());
+        }
+        return returnResult.borrowing();
     }
 
     // Ödünç kayıtlarını opsiyonel status ve memberId filtreleriyle listele

@@ -21,7 +21,7 @@ class JwtAuthGatewayFilterTest {
             "test-gizli-anahtar-en-az-32-karakter-uzunlugunda",
             3600,
             objectMapper);
-    private final JwtAuthGatewayFilter filter = new JwtAuthGatewayFilter(jwtService, objectMapper);
+    private final JwtAuthGatewayFilter filter = new JwtAuthGatewayFilter(jwtService, objectMapper, "test-gateway-secret");
 
     @Test
     void publicBookGet_withoutToken_shouldPassThroughWithGatewaySecretAndStripSpoofedHeaders() {
@@ -38,7 +38,7 @@ class JwtAuthGatewayFilterTest {
         assertNotNull(forwarded.get());
         assertNull(exchange.getResponse().getStatusCode());
         HttpHeaders forwardedHeaders = forwarded.get().getRequest().getHeaders();
-        assertEquals("kutuphane-gateway-secret-2026", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+        assertEquals("test-gateway-secret", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
         assertNull(forwardedHeaders.getFirst("X-Auth-Role"));
         assertNull(forwardedHeaders.getFirst(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER));
     }
@@ -87,7 +87,7 @@ class JwtAuthGatewayFilterTest {
         HttpHeaders forwardedHeaders = forwarded.get().getRequest().getHeaders();
         assertEquals("admin", forwardedHeaders.getFirst("X-Auth-User"));
         assertEquals("ADMIN", forwardedHeaders.getFirst("X-Auth-Role"));
-        assertEquals("kutuphane-gateway-secret-2026", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+        assertEquals("test-gateway-secret", forwardedHeaders.getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
         assertNull(forwardedHeaders.getFirst(JwtAuthGatewayFilter.INTERNAL_SECRET_HEADER));
     }
 

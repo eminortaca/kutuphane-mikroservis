@@ -18,9 +18,9 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     // Başlık, yazar veya kategoriye göre büyük/küçük harf duyarsız arama + sayfalama
     @Query("""
             SELECT b FROM Book b
-            WHERE (:title IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', :title, '%')))
-              AND (:author IS NULL OR LOWER(b.author) LIKE LOWER(CONCAT('%', :author, '%')))
-              AND (:category IS NULL OR LOWER(b.category) LIKE LOWER(CONCAT('%', :category, '%')))
+            WHERE (:title IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', CAST(:title AS string), '%')))
+              AND (:author IS NULL OR LOWER(b.author) LIKE LOWER(CONCAT('%', CAST(:author AS string), '%')))
+              AND (:category IS NULL OR LOWER(b.category) LIKE LOWER(CONCAT('%', CAST(:category AS string), '%')))
             """)
     Page<Book> searchBooks(
             @Param("title") String title,

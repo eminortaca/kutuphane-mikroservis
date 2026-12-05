@@ -36,7 +36,7 @@ class InternalBookControllerTest {
         when(bookService.decreaseStock(1L)).thenReturn(updated);
 
         mockMvc.perform(put("/internal/books/1/decrease-stock")
-                        .header("X-Internal-Secret", "kutuphane-internal-secret-2026"))
+                        .header("X-Internal-Secret", "test-internal-secret"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.stock").value(2));

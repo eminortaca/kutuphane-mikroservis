@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 // Stokta olmayan kitaplar için rezervasyon sırası (FIFO) ve kitap iade edildiğinde
 // sıradaki ilk üyeye RabbitMQ üzerinden BOOK_AVAILABLE bildirimi gönderimini yönetir.
@@ -73,17 +74,25 @@ public class ReservationService {
         return saved;
     }
 
-    // 2. Kitap iade edildiğinde sırada bekleyen ilk üyeye müsaitlik bildirimi yayınla
-    public void notifyNextWaitingMember(Long bookId) {
-        reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(bookId, ReservationStatus.WAITING)
-                .ifPresent(reservation -> {
+    // 2. Kitap iade edildiğinde sırada bekleyen ilk üyeyi NOTIFIED olarak işaretle (RabbitMQ yayını transaction dışında yapılır)
+    public Optional<Reservation> markNextWaitingMemberNotified(Long bookId) {
+        if (bookId == null) {
+            return Optional.empty();
+        }
+        return reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(bookId, ReservationStatus.WAITING)
+                .map(reservation -> {
                     reservation.setStatus(ReservationStatus.NOTIFIED);
                     reservation.setNotifiedAt(LocalDateTime.now());
                     Reservation updated = reservationRepository.save(reservation);
-                    eventPublisher.publishBookAvailable(updated);
-                    log.info("Sıradaki üye bilgilendirildi: reservationId={}, bookId={}, memberId={}",
+                    log.info("Sıradaki üye bilgilendirme için işaretlendi: reservationId={}, bookId={}, memberId={}",
                             updated.getId(), bookId, updated.getMemberId());
+                    return updated;
                 });
+    }
+
+    // Kitap iade edildiğinde sırada bekleyen ilk üyeyi işaretler ve RabbitMQ üzerinden BOOK_AVAILABLE bildirimi yayınlar
+    public void notifyNextWaitingMember(Long bookId) {
+        markNextWaitingMemberNotified(bookId).ifPresent(eventPublisher::publishBookAvailable);
     }
 
     // 3. Üye beklediği kitabı ödünç aldığında rezervasyonu tamamlandı (FULFILLED) olarak kapat

@@ -22,12 +22,10 @@ import java.time.LocalDateTime;
 public class GatewaySecretFilter extends OncePerRequestFilter {
 
     public static final String GATEWAY_SECRET_HEADER = "X-Gateway-Secret";
-    private static final String DEFAULT_GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
 
     private final String gatewaySecret;
 
-    public GatewaySecretFilter(
-            @Value("${security.gateway.secret:" + DEFAULT_GATEWAY_SECRET + "}") String gatewaySecret) {
+    public GatewaySecretFilter(@Value("${security.gateway.secret}") String gatewaySecret) {
         this.gatewaySecret = gatewaySecret;
     }
 

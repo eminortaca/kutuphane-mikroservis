@@ -24,15 +24,13 @@ public class GatewaySecretFilter extends OncePerRequestFilter {
 
     public static final String GATEWAY_SECRET_HEADER = "X-Gateway-Secret";
     public static final String INTERNAL_SECRET_HEADER = "X-Internal-Secret";
-    private static final String DEFAULT_GATEWAY_SECRET = "kutuphane-gateway-secret-2026";
-    private static final String DEFAULT_INTERNAL_SECRET = "kutuphane-internal-secret-2026";
 
     private final String gatewaySecret;
     private final String internalSecret;
 
     public GatewaySecretFilter(
-            @Value("${security.gateway.secret:" + DEFAULT_GATEWAY_SECRET + "}") String gatewaySecret,
-            @Value("${internal.api.secret:" + DEFAULT_INTERNAL_SECRET + "}") String internalSecret) {
+            @Value("${security.gateway.secret}") String gatewaySecret,
+            @Value("${internal.api.secret}") String internalSecret) {
         this.gatewaySecret = gatewaySecret;
         this.internalSecret = internalSecret;
     }

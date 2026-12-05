@@ -10,54 +10,111 @@ services:
     container_name: rabbitmq
     ports:
       - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASS:-guest}
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  postgres:
+    image: postgres:16-alpine
+    container_name: kutuphane-postgres
+    environment:
+      - POSTGRES_DB=bookdb
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d bookdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   book-service:
     build: ./book-service
     container_name: book-service
     environment:
+      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
-      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
-      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
     depends_on:
-      - discovery-server
+      discovery-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
   member-service:
     build: ./member-service
     container_name: member-service
     environment:
+      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
-      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
-      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
     depends_on:
-      - discovery-server
+      discovery-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
   borrowing-service:
     build: ./borrowing-service
     container_name: borrowing-service
     environment:
+      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
       - RABBITMQ_HOST=rabbitmq
-      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
-      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:-kutuphane-internal-secret-2026}
+      - RABBITMQ_USER=${RABBITMQ_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:-guest}
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
     depends_on:
-      - discovery-server
-      - rabbitmq
+      discovery-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   notification-service:
     build: ./notification-service
     container_name: notification-service
     environment:
+      - SPRING_PROFILES_ACTIVE=docker
       - EUREKA_URI=http://discovery-server:8761/eureka/
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
       - RABBITMQ_HOST=rabbitmq
-      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
+      - RABBITMQ_USER=${RABBITMQ_USER:-guest}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:-guest}
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
     depends_on:
-      - discovery-server
-      - rabbitmq
+      discovery-server:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   api-gateway:
     build: ./api-gateway
@@ -66,7 +123,13 @@ services:
       - "8080:8080"
     environment:
       - EUREKA_URI=http://discovery-server:8761/eureka/
-      - GATEWAY_SECRET=${GATEWAY_SECRET:-kutuphane-gateway-secret-2026}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET .env dosyasinda tanimlanmalidir}
+      - JWT_EXPIRATION_SECONDS=${JWT_EXPIRATION_SECONDS:-3600}
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
+      - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:?DEMO_ADMIN_PASSWORD .env dosyasinda tanimlanmalidir}
+      - DEMO_LIBRARIAN_PASSWORD=${DEMO_LIBRARIAN_PASSWORD:?DEMO_LIBRARIAN_PASSWORD .env dosyasinda tanimlanmalidir}
+      - DEMO_MEMBER1_PASSWORD=${DEMO_MEMBER1_PASSWORD:?DEMO_MEMBER1_PASSWORD .env dosyasinda tanimlanmalidir}
+      - DEMO_MEMBER2_PASSWORD=${DEMO_MEMBER2_PASSWORD:?DEMO_MEMBER2_PASSWORD .env dosyasinda tanimlanmalidir}
     depends_on:
       - discovery-server
 
@@ -77,3 +140,6 @@ services:
       - "5173:80"
     depends_on:
       - api-gateway
+
+volumes:
+  postgres_data:

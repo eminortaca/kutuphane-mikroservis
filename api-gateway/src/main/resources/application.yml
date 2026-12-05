@@ -2,6 +2,8 @@ server:
   port: 8080   # Disaridan gelen TUM istekler artik buraya gelir
 
 spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   application:
     name: api-gateway
   cloud:
@@ -69,7 +71,12 @@ management:
 
 security:
   jwt:
-    secret: ${JWT_SECRET:kutuphane-mikroservis-gizli-anahtar-en-az-32-karakter-2026}
+    secret: ${JWT_SECRET}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
   gateway:
-    secret: ${GATEWAY_SECRET:kutuphane-gateway-secret-2026}
+    secret: ${GATEWAY_SECRET}
+  demo-users:
+    admin-password: ${DEMO_ADMIN_PASSWORD}
+    librarian-password: ${DEMO_LIBRARIAN_PASSWORD}
+    member1-password: ${DEMO_MEMBER1_PASSWORD}
+    member2-password: ${DEMO_MEMBER2_PASSWORD}

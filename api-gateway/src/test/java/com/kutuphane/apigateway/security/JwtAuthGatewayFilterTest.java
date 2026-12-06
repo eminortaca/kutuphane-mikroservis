@@ -259,6 +259,36 @@ class JwtAuthGatewayFilterTest {
         assertNull(exchange.getResponse().getStatusCode());
     }
 
+    @Test
+    void memberPayingLateFee_shouldReturn403() {
+        String memberToken = jwtService.generateToken("member1", "MEMBER", 1L);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/borrowings/1/pay-fee")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)
+                        .build());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        filter.filter(exchange, passThroughChain(forwarded)).block();
+
+        assertNull(forwarded.get());
+        assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+    }
+
+    @Test
+    void librarianPayingLateFee_shouldPassThrough() {
+        String librarianToken = jwtService.generateToken("librarian", "LIBRARIAN", null);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/borrowings/1/pay-fee")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + librarianToken)
+                        .build());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+        filter.filter(exchange, passThroughChain(forwarded)).block();
+
+        assertNotNull(forwarded.get());
+        assertNull(exchange.getResponse().getStatusCode());
+    }
+
     private GatewayFilterChain passThroughChain(AtomicReference<ServerWebExchange> captured) {
         return ex -> {
             captured.set(ex);

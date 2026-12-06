@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookMarked, CalendarPlus, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Banknote, BookMarked, CalendarPlus, CheckCircle2, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 
 const STATUS_BADGE = {
@@ -57,6 +57,20 @@ export default function BorrowingsTab({ auth, members, notify, onDataChanged }) 
     try {
       const res = await api.renewBorrowing(record.id);
       notify(`"${record.bookTitle}" süresi uzatıldı.`, 'success', res.correlationId);
+      loadBorrowings();
+      onDataChanged();
+    } catch (err) {
+      notify(err.message, 'error', err.correlationId);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePayFee = async (record) => {
+    setBusyId(record.id);
+    try {
+      const res = await api.payLateFee(record.id);
+      notify(`"${record.bookTitle}" gecikme cezası ödendi olarak işaretlendi.`, 'success', res.correlationId);
       loadBorrowings();
       onDataChanged();
     } catch (err) {
@@ -151,6 +165,10 @@ export default function BorrowingsTab({ auth, members, notify, onDataChanged }) 
               {items.map((item) => {
                 const badge = STATUS_BADGE[item.status] || { label: item.status, cls: 'badge-slate' };
                 const isActive = item.status === 'BORROWED' || item.status === 'OVERDUE';
+                const hasUnpaidFee = item.status === 'RETURNED' && (item.lateFee ?? 0) > 0 && !item.lateFeePaid;
+                const feeColor = (item.lateFee ?? 0) > 0
+                  ? (item.lateFeePaid ? '#059669' : '#e11d48')
+                  : '#64748b';
                 return (
                   <tr key={item.id}>
                     <td className="mono">#{item.id}</td>
@@ -179,10 +197,13 @@ export default function BorrowingsTab({ auth, members, notify, onDataChanged }) 
                         style={{
                           fontSize: 12.5,
                           fontWeight: 700,
-                          color: item.lateFee > 0 ? '#e11d48' : '#64748b',
+                          color: feeColor,
                         }}
                       >
                         Ceza: {(item.lateFee ?? 0).toFixed(2)} ₺
+                        {(item.lateFee ?? 0) > 0 && (
+                          <span> {item.lateFeePaid ? '(Ödendi)' : '(Ödenmedi)'}</span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -207,6 +228,14 @@ export default function BorrowingsTab({ auth, members, notify, onDataChanged }) 
                             <CheckCircle2 size={14} /> İade Et
                           </button>
                         </div>
+                      ) : isStaff && hasUnpaidFee ? (
+                        <button
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === item.id}
+                          onClick={() => handlePayFee(item)}
+                        >
+                          <Banknote size={14} /> Cezayı Öde
+                        </button>
                       ) : (
                         <span style={{ color: '#94a3b8', fontSize: 12.5 }}>Tamamlandı</span>
                       )}

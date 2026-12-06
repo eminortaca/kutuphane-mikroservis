@@ -18,6 +18,7 @@ public record BorrowingResponse(
         LocalDate returnDate,
         Integer renewCount,
         Double lateFee,
+        boolean lateFeePaid,
         BorrowingStatus status
 ) {
     public static BorrowingResponse from(Borrowing borrowing) {
@@ -32,6 +33,7 @@ public record BorrowingResponse(
                 borrowing.getReturnDate(),
                 borrowing.getRenewCount(),
                 borrowing.getLateFee(),
+                Boolean.TRUE.equals(borrowing.getLateFeePaid()),
                 borrowing.getStatus()
         );
     }

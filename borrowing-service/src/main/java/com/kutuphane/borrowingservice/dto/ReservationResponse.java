@@ -13,7 +13,8 @@ public record ReservationResponse(
         String memberName,
         ReservationStatus status,
         LocalDateTime createdAt,
-        LocalDateTime notifiedAt
+        LocalDateTime notifiedAt,
+        LocalDateTime expiresAt
 ) {
     public static ReservationResponse from(Reservation reservation) {
         return new ReservationResponse(
@@ -24,7 +25,8 @@ public record ReservationResponse(
                 reservation.getMemberName(),
                 reservation.getStatus(),
                 reservation.getCreatedAt(),
-                reservation.getNotifiedAt()
+                reservation.getNotifiedAt(),
+                reservation.getExpiresAt()
         );
     }
 }

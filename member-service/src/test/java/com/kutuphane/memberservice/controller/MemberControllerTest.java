@@ -4,6 +4,7 @@ import com.kutuphane.memberservice.config.GatewaySecretFilter;
 import com.kutuphane.memberservice.entity.Member;
 import com.kutuphane.memberservice.entity.MemberStatus;
 import com.kutuphane.memberservice.exception.DuplicateEmailException;
+import com.kutuphane.memberservice.exception.MemberInUseException;
 import com.kutuphane.memberservice.exception.MemberNotFoundException;
 import com.kutuphane.memberservice.service.MemberService;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,9 @@ import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.endsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -99,5 +102,17 @@ class MemberControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.message").value("Üye bulunamadı! ID: 99"));
+    }
+
+    @Test
+    void deleteMember_whenMemberInUse_shouldReturn409() throws Exception {
+        doThrow(new MemberInUseException("Aktif veya gecikmiş ödünç kaydı bulunan üye silinemez! Üye ID: 1"))
+                .when(memberService).deleteMember(1L);
+
+        mockMvc.perform(delete("/api/members/1")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"));
     }
 }

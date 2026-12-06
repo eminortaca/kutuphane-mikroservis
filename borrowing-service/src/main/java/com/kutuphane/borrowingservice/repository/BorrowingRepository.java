@@ -27,6 +27,12 @@ public interface BorrowingRepository extends JpaRepository<Borrowing, Long> {
 
     boolean existsByBorrowerNameIgnoreCaseAndStatus(String borrowerName, BorrowingStatus status);
 
+    @Query("SELECT COUNT(b) > 0 FROM Borrowing b WHERE b.memberId = :memberId AND b.lateFee > 0 AND (b.lateFeePaid IS NULL OR b.lateFeePaid = false)")
+    boolean hasUnpaidLateFeeByMemberId(@Param("memberId") Long memberId);
+
+    @Query("SELECT COUNT(b) > 0 FROM Borrowing b WHERE LOWER(b.borrowerName) = LOWER(:borrowerName) AND b.lateFee > 0 AND (b.lateFeePaid IS NULL OR b.lateFeePaid = false)")
+    boolean hasUnpaidLateFeeByBorrowerName(@Param("borrowerName") String borrowerName);
+
     // Durum ve/veya üye ID'ye göre filtreleme
     @Query("""
             SELECT b FROM Borrowing b

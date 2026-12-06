@@ -150,4 +150,21 @@ class BorrowingControllerTest {
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));
     }
+
+    @Test
+    void payLateFee_whenStaff_shouldReturn200WithLateFeePaidTrue() throws Exception {
+        Borrowing paid = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet Yılmaz",
+                LocalDate.now().minusDays(20), LocalDate.now().minusDays(6), LocalDate.now(),
+                0, 30.0, BorrowingStatus.RETURNED);
+        paid.setLateFeePaid(true);
+        when(borrowingService.payLateFee(1L, "LIBRARIAN")).thenReturn(paid);
+
+        mockMvc.perform(put("/api/borrowings/1/pay-fee")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .header("X-Auth-Role", "LIBRARIAN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.lateFee").value(30.0))
+                .andExpect(jsonPath("$.lateFeePaid").value(true));
+    }
 }

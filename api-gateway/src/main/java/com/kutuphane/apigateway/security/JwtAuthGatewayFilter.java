@@ -162,6 +162,9 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
                     return "Ödünç süresini (durationDays) yalnızca ADMIN veya LIBRARIAN değiştirebilir!";
                 }
             }
+            if (HttpMethod.PUT.equals(method) && path.matches("^/api/borrowings/\\d+/pay-fee$")) {
+                return "Gecikme cezası ödeme işlemini yalnızca ADMIN veya LIBRARIAN onaylayabilir!";
+            }
             return null;
         }
 

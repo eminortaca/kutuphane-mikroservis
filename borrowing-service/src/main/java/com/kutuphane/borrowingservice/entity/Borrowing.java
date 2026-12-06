@@ -24,6 +24,7 @@ public class Borrowing {
     private LocalDate returnDate; // İade edildiği tarih (henüz iade edilmediyse null)
     private Integer renewCount;  // Süre uzatma sayısı (en fazla 1 kez)
     private Double lateFee;      // Gecikme cezası (TL)
+    private Boolean lateFeePaid = false; // Gecikme cezasının ödenip ödenmediği
 
     @Enumerated(EnumType.STRING)
     private BorrowingStatus status; // BORROWED, OVERDUE veya RETURNED
@@ -44,6 +45,7 @@ public class Borrowing {
         this.returnDate = returnDate;
         this.renewCount = renewCount;
         this.lateFee = lateFee;
+        this.lateFeePaid = false;
         this.status = status;
     }
 }

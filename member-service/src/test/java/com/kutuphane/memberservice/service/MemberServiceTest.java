@@ -1,9 +1,12 @@
 package com.kutuphane.memberservice.service;
 
+import com.kutuphane.memberservice.client.BorrowingClient;
+import com.kutuphane.memberservice.dto.MemberBorrowingStatusDto;
 import com.kutuphane.memberservice.dto.MemberRequest;
 import com.kutuphane.memberservice.entity.Member;
 import com.kutuphane.memberservice.entity.MemberStatus;
 import com.kutuphane.memberservice.exception.DuplicateEmailException;
+import com.kutuphane.memberservice.exception.MemberInUseException;
 import com.kutuphane.memberservice.exception.MemberNotFoundException;
 import com.kutuphane.memberservice.repository.MemberRepository;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,9 @@ class MemberServiceTest {
 
     @Mock
     private MemberRepository memberRepository;
+
+    @Mock
+    private BorrowingClient borrowingClient;
 
     @InjectMocks
     private MemberService memberService;
@@ -70,5 +76,36 @@ class MemberServiceTest {
         when(memberRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(MemberNotFoundException.class, () -> memberService.getMemberById(99L));
+    }
+
+    @Test
+    void deleteMember_whenNoActiveBorrowingsOrUnpaidFees_shouldDeleteMember() {
+        Member existing = new Member(1L, "Ahmet Yılmaz", "ahmet@example.com", "05551112233", LocalDate.now(), MemberStatus.ACTIVE);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingClient.getMemberBorrowingStatus(1L)).thenReturn(new MemberBorrowingStatusDto(false, false));
+
+        memberService.deleteMember(1L);
+
+        verify(memberRepository).delete(existing);
+    }
+
+    @Test
+    void deleteMember_whenHasActiveBorrowings_shouldThrowMemberInUseException() {
+        Member existing = new Member(1L, "Ahmet Yılmaz", "ahmet@example.com", "05551112233", LocalDate.now(), MemberStatus.ACTIVE);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingClient.getMemberBorrowingStatus(1L)).thenReturn(new MemberBorrowingStatusDto(true, false));
+
+        assertThrows(MemberInUseException.class, () -> memberService.deleteMember(1L));
+        verify(memberRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteMember_whenHasUnpaidLateFees_shouldThrowMemberInUseException() {
+        Member existing = new Member(1L, "Ahmet Yılmaz", "ahmet@example.com", "05551112233", LocalDate.now(), MemberStatus.ACTIVE);
+        when(memberRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingClient.getMemberBorrowingStatus(1L)).thenReturn(new MemberBorrowingStatusDto(false, true));
+
+        assertThrows(MemberInUseException.class, () -> memberService.deleteMember(1L));
+        verify(memberRepository, never()).delete(any());
     }
 }

@@ -302,4 +302,107 @@ class BorrowingServiceTest {
         verify(eventPublisher).publishBookReturned(returned);
         verify(eventPublisher).publishBookAvailable(notified);
     }
+
+    @Test
+    void borrowBook_whenMemberHasUnpaidLateFee_shouldThrowRuleViolation() {
+        when(memberClient.getMemberById(1L))
+                .thenReturn(new MemberDto(1L, "Ahmet Yılmaz", "ahmet@example.com", "0555", "ACTIVE"));
+        when(borrowingRepository.hasUnpaidLateFeeByMemberId(1L)).thenReturn(true);
+
+        assertThrows(BorrowingRuleViolationException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, null));
+
+        verify(bookClient, never()).decreaseStock(anyLong());
+    }
+
+    @Test
+    void borrowBook_whenCopyReservedForAnotherNotifiedMember_shouldThrowRuleViolation() {
+        when(memberClient.getMemberById(1L))
+                .thenReturn(new MemberDto(1L, "Ahmet Yılmaz", "ahmet@example.com", "0555", "ACTIVE"));
+        when(reservationService.countNotifiedReservations(10L)).thenReturn(1L);
+        when(reservationService.hasNotifiedReservation(10L, 1L)).thenReturn(false);
+        when(bookClient.getBookById(10L))
+                .thenReturn(new BookDto(10L, "Suç ve Ceza", "Dostoyevski", 1));
+
+        assertThrows(BorrowingRuleViolationException.class,
+                () -> borrowingService.borrowBook(10L, 1L, null, null));
+
+        verify(bookClient, never()).decreaseStock(anyLong());
+    }
+
+    @Test
+    void borrowBook_whenCallerIsNotifiedMember_shouldSucceed() {
+        when(memberClient.getMemberById(1L))
+                .thenReturn(new MemberDto(1L, "Ahmet Yılmaz", "ahmet@example.com", "0555", "ACTIVE"));
+        when(reservationService.countNotifiedReservations(10L)).thenReturn(1L);
+        when(reservationService.hasNotifiedReservation(10L, 1L)).thenReturn(true);
+        when(bookClient.decreaseStock(10L))
+                .thenReturn(new BookDto(10L, "Suç ve Ceza", "Dostoyevski", 0));
+        when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> {
+            Borrowing b = inv.getArgument(0);
+            b.setId(5L);
+            return b;
+        });
+
+        Borrowing saved = borrowingService.borrowBook(10L, 1L, null, null);
+
+        assertEquals(5L, saved.getId());
+        verify(bookClient).decreaseStock(10L);
+        verify(reservationService).markReservationFulfilledIfPresent(1L, 10L);
+    }
+
+    @Test
+    void payLateFee_whenValidStaffAndReturnedWithFee_shouldMarkPaid() {
+        Borrowing existing = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(20), LocalDate.now().minusDays(6), LocalDate.now(),
+                0, 30.0, BorrowingStatus.RETURNED);
+        when(borrowingRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Borrowing updated = borrowingService.payLateFee(1L, "ADMIN");
+
+        assertTrue(updated.getLateFeePaid());
+    }
+
+    @Test
+    void payLateFee_whenMemberOrInvalidState_shouldThrowExpectedExceptions() {
+        assertThrows(BorrowingAccessDeniedException.class,
+                () -> borrowingService.payLateFee(1L, "MEMBER"));
+
+        Borrowing active = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(20), LocalDate.now().minusDays(6), null,
+                0, 30.0, BorrowingStatus.OVERDUE);
+        when(borrowingRepository.findById(1L)).thenReturn(Optional.of(active));
+        assertThrows(BorrowingRuleViolationException.class,
+                () -> borrowingService.payLateFee(1L, "ADMIN"));
+
+        Borrowing noFee = new Borrowing(2L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(5), LocalDate.now().plusDays(9), LocalDate.now(),
+                0, 0.0, BorrowingStatus.RETURNED);
+        when(borrowingRepository.findById(2L)).thenReturn(Optional.of(noFee));
+        assertThrows(BorrowingRuleViolationException.class,
+                () -> borrowingService.payLateFee(2L, "ADMIN"));
+
+        Borrowing alreadyPaid = new Borrowing(3L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(20), LocalDate.now().minusDays(6), LocalDate.now(),
+                0, 15.0, BorrowingStatus.RETURNED);
+        alreadyPaid.setLateFeePaid(true);
+        when(borrowingRepository.findById(3L)).thenReturn(Optional.of(alreadyPaid));
+        assertThrows(BorrowingRuleViolationException.class,
+                () -> borrowingService.payLateFee(3L, "LIBRARIAN"));
+    }
+
+    @Test
+    void getBorrowings_shouldNotTriggerOverdueWriteSideEffect() {
+        Borrowing existing = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet",
+                LocalDate.now().minusDays(2), LocalDate.now().plusDays(12), null, 0, 0.0, BorrowingStatus.BORROWED);
+        when(borrowingRepository.findWithFilters(null, 1L)).thenReturn(List.of(existing));
+        when(borrowingRepository.findById(1L)).thenReturn(Optional.of(existing));
+
+        borrowingService.getAllBorrowings(null, 1L);
+        borrowingService.getBorrowingById(1L, "MEMBER", 1L);
+
+        verify(borrowingRepository, never()).findByStatusIn(anyCollection());
+        verify(borrowingRepository, never()).saveAll(anyCollection());
+    }
 }

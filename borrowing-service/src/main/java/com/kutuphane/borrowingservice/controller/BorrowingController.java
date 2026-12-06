@@ -61,6 +61,14 @@ public class BorrowingController {
         return BorrowingResponse.from(borrowingService.renewBorrowing(id, authRole, authMemberId));
     }
 
+    // 3.5 Gecikme cezasını ödendi olarak işaretle (yalnızca ADMIN veya LIBRARIAN)
+    @PutMapping("/{id}/pay-fee")
+    public BorrowingResponse payLateFee(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        return BorrowingResponse.from(borrowingService.payLateFee(id, authRole));
+    }
+
     // 4. Ödünç kayıtlarını listele / filtrele (?status=&memberId=)
     @GetMapping
     public List<BorrowingResponse> getAllBorrowings(

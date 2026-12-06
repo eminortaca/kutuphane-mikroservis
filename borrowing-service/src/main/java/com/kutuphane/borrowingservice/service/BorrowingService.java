@@ -3,6 +3,7 @@ package com.kutuphane.borrowingservice.service;
 import com.kutuphane.borrowingservice.client.BookClient;
 import com.kutuphane.borrowingservice.client.MemberClient;
 import com.kutuphane.borrowingservice.dto.BookDto;
+import com.kutuphane.borrowingservice.dto.MemberBorrowingStatusDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
@@ -86,6 +87,16 @@ public class BorrowingService {
         // 1. ADIM: Üye ve ödünç alma kurallarını doğrula
         String resolvedBorrowerName = validateBorrowerAndResolveName(bookId, memberId, borrowerName);
 
+        // 1.5 ADIM: Rezervasyon önceliği kontrolü (bildirim gönderilmiş üye için ayrılan kopyayı koru)
+        long notifiedCount = reservationService.countNotifiedReservations(bookId);
+        if (notifiedCount > 0 && !reservationService.hasNotifiedReservation(bookId, memberId)) {
+            BookDto bookSnapshot = bookClient.getBookById(bookId);
+            if (bookSnapshot.getStock() != null && bookSnapshot.getStock() <= notifiedCount) {
+                throw new BorrowingRuleViolationException(
+                        "Bu kitap şu an rezervasyon sırasındaki başka bir üye için ayrılmıştır!");
+            }
+        }
+
         // 2. ADIM: Book-Service'e git ve kitabın stoğunu atomik olarak 1 düşür!
         // Kitap yoksa 404, stok yoksa 409 döner.
         BookDto book = bookClient.decreaseStock(bookId);
@@ -106,6 +117,7 @@ public class BorrowingService {
         borrowing.setReturnDate(null);
         borrowing.setRenewCount(0);
         borrowing.setLateFee(isAlreadyOverdue ? calculateLateFee(dueDate, borrowDate) : 0.0);
+        borrowing.setLateFeePaid(false);
         borrowing.setStatus(isAlreadyOverdue ? BorrowingStatus.OVERDUE : BorrowingStatus.BORROWED);
 
         Borrowing saved;
@@ -208,22 +220,54 @@ public class BorrowingService {
         return returnResult.borrowing();
     }
 
-    // Ödünç kayıtlarını opsiyonel status ve memberId filtreleriyle listele
+    // Ödünç kayıtlarını opsiyonel status ve memberId filtreleriyle listele (GET yan etkisi olmadan)
     public List<Borrowing> getAllBorrowings(BorrowingStatus status, Long memberId) {
-        markOverdueBorrowings();
         return borrowingRepository.findWithFilters(status, memberId);
     }
 
-    // ID'ye göre ödünç kaydı getir (yoksa 404)
+    // ID'ye göre ödünç kaydı getir (yoksa 404, GET yan etkisi olmadan)
     public Borrowing getBorrowingById(Long borrowingId) {
         return getBorrowingById(borrowingId, null, null);
     }
 
     public Borrowing getBorrowingById(Long borrowingId, String authRole, Long authMemberId) {
-        markOverdueBorrowings();
         Borrowing borrowing = findBorrowingOrThrow(borrowingId);
         validateOwnership(borrowing, authRole, authMemberId);
         return borrowing;
+    }
+
+    // Gecikme cezasını ödendi olarak işaretle (yalnızca ADMIN veya LIBRARIAN)
+    public Borrowing payLateFee(Long borrowingId) {
+        return payLateFee(borrowingId, null);
+    }
+
+    public Borrowing payLateFee(Long borrowingId, String authRole) {
+        if ("MEMBER".equalsIgnoreCase(authRole)) {
+            throw new BorrowingAccessDeniedException(
+                    "Gecikme cezası ödeme işlemini yalnızca ADMIN veya LIBRARIAN onaylayabilir!");
+        }
+
+        Borrowing borrowing = findBorrowingOrThrow(borrowingId);
+        if (borrowing.getStatus() != BorrowingStatus.RETURNED) {
+            throw new BorrowingRuleViolationException(
+                    "Gecikme cezası yalnızca kitap iade edildikten sonra ödenebilir!");
+        }
+        if (borrowing.getLateFee() == null || borrowing.getLateFee() <= 0.0) {
+            throw new BorrowingRuleViolationException("Bu ödünç kaydına ait gecikme cezası bulunmamaktadır!");
+        }
+        if (Boolean.TRUE.equals(borrowing.getLateFeePaid())) {
+            throw new BorrowingRuleViolationException("Bu ödünç kaydının gecikme cezası zaten ödenmiş!");
+        }
+
+        borrowing.setLateFeePaid(true);
+        return borrowingRepository.save(borrowing);
+    }
+
+    // Üye silinmeden önce aktif ödünç veya ödenmemiş ceza kontrolü için kullanılır
+    public MemberBorrowingStatusDto getMemberBorrowingStatus(Long memberId) {
+        boolean hasActive = borrowingRepository.countByMemberIdAndStatusIn(memberId, ACTIVE_STATUSES) > 0;
+        boolean hasUnpaid = borrowingRepository.hasUnpaidLateFeeByMemberId(memberId);
+        return new MemberBorrowingStatusDto(hasActive, hasUnpaid);
     }
 
     private void validateOwnership(Borrowing borrowing, String authRole, Long authMemberId) {
@@ -279,25 +323,36 @@ public class BorrowingService {
             }
 
             boolean hasOverdue = borrowingRepository.existsByMemberIdAndStatus(memberId, BorrowingStatus.OVERDUE);
+            boolean hasUnpaidLateFee = borrowingRepository.hasUnpaidLateFeeByMemberId(memberId);
             boolean hasSameBook = borrowingRepository.existsByMemberIdAndBookIdAndStatusIn(memberId, bookId, ACTIVE_STATUSES);
             long activeCount = borrowingRepository.countByMemberIdAndStatusIn(memberId, ACTIVE_STATUSES);
-            assertBorrowerRules(hasOverdue, hasSameBook, activeCount, bookId);
+            assertBorrowerRules(hasOverdue, hasUnpaidLateFee, hasSameBook, activeCount, bookId);
             return member.getName();
         }
 
         String normalizedName = borrowerName.trim();
         boolean hasOverdue = borrowingRepository.existsByBorrowerNameIgnoreCaseAndStatus(normalizedName, BorrowingStatus.OVERDUE);
+        boolean hasUnpaidLateFee = borrowingRepository.hasUnpaidLateFeeByBorrowerName(normalizedName);
         boolean hasSameBook = borrowingRepository.existsByBorrowerNameIgnoreCaseAndBookIdAndStatusIn(
                 normalizedName, bookId, ACTIVE_STATUSES);
         long activeCount = borrowingRepository.countByBorrowerNameIgnoreCaseAndStatusIn(normalizedName, ACTIVE_STATUSES);
-        assertBorrowerRules(hasOverdue, hasSameBook, activeCount, bookId);
+        assertBorrowerRules(hasOverdue, hasUnpaidLateFee, hasSameBook, activeCount, bookId);
         return normalizedName;
     }
 
-    private void assertBorrowerRules(boolean hasOverdue, boolean hasSameBook, long activeCount, Long bookId) {
+    private void assertBorrowerRules(
+            boolean hasOverdue,
+            boolean hasUnpaidLateFee,
+            boolean hasSameBook,
+            long activeCount,
+            Long bookId) {
         if (hasOverdue) {
             throw new BorrowingRuleViolationException(
                     "Gecikmiş (iade süresi geçmiş) kitabınız bulunduğu için yeni kitap ödünç alamazsınız!");
+        }
+        if (hasUnpaidLateFee) {
+            throw new BorrowingRuleViolationException(
+                    "Ödenmemiş gecikme cezanız bulunduğu için yeni kitap ödünç alamazsınız! Lütfen önce cezanızı ödeyin.");
         }
         if (hasSameBook) {
             throw new BorrowingRuleViolationException(

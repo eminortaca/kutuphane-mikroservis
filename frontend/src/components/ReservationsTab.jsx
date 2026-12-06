@@ -7,6 +7,7 @@ const STATUS_META = {
   NOTIFIED: { label: 'Müsait • Bildirildi', cls: 'badge-amber' },
   FULFILLED: { label: 'Ödünç Alındı', cls: 'badge-emerald' },
   CANCELLED: { label: 'İptal Edildi', cls: 'badge-slate' },
+  EXPIRED: { label: 'Süresi Doldu', cls: 'badge-rose' },
 };
 
 export default function ReservationsTab({ auth, members, notify, onDataChanged }) {
@@ -88,6 +89,7 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
             <option value="NOTIFIED">Bildirildi (NOTIFIED)</option>
             <option value="FULFILLED">Tamamlandı (FULFILLED)</option>
             <option value="CANCELLED">İptal Edildi (CANCELLED)</option>
+            <option value="EXPIRED">Süresi Doldu (EXPIRED)</option>
           </select>
 
           {isStaff && (
@@ -158,6 +160,11 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
                       {item.notifiedAt && (
                         <div style={{ fontSize: 12.5, color: '#d97706', fontWeight: 600 }}>
                           Bildirildi: {item.notifiedAt.replace('T', ' ').slice(0, 16)}
+                        </div>
+                      )}
+                      {item.expiresAt && (
+                        <div style={{ fontSize: 12.5, color: '#64748b' }}>
+                          Son alım: {item.expiresAt.replace('T', ' ').slice(0, 16)}
                         </div>
                       )}
                     </td>

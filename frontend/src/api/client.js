@@ -189,6 +189,11 @@ export const api = {
       method: 'PUT',
     }),
 
+  payLateFee: (id) =>
+    request(`/api/borrowings/${id}/pay-fee`, {
+      method: 'PUT',
+    }),
+
   // Notifications
   getNotifications: ({ memberId = '', unreadOnly = false } = {}) => {
     const params = new URLSearchParams();

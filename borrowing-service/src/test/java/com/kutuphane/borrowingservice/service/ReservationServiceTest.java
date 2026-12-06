@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -93,6 +94,7 @@ class ReservationServiceTest {
 
         assertEquals(ReservationStatus.NOTIFIED, waiting.getStatus());
         assertNotNull(waiting.getNotifiedAt());
+        assertNotNull(waiting.getExpiresAt());
         verify(eventPublisher).publishBookAvailable(waiting);
     }
 
@@ -105,5 +107,45 @@ class ReservationServiceTest {
         assertThrows(BorrowingAccessDeniedException.class,
                 () -> reservationService.cancelReservation(3L, "MEMBER", 2L));
         verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    void cancelReservation_whenNotifiedCancelled_shouldNotifyNextWaitingMember() {
+        Reservation notified = new Reservation(3L, 10L, "1984", 1L, "Ahmet Yılmaz",
+                ReservationStatus.NOTIFIED, LocalDateTime.now().minusHours(5), LocalDateTime.now().minusHours(1));
+        Reservation nextWaiting = new Reservation(4L, 10L, "1984", 2L, "Ayşe Demir",
+                ReservationStatus.WAITING, LocalDateTime.now().minusHours(3), null);
+        when(reservationRepository.findById(3L)).thenReturn(Optional.of(notified));
+        when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(10L, ReservationStatus.WAITING))
+                .thenReturn(Optional.of(nextWaiting));
+
+        Reservation cancelled = reservationService.cancelReservation(3L, "MEMBER", 1L);
+
+        assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
+        assertEquals(ReservationStatus.NOTIFIED, nextWaiting.getStatus());
+        verify(eventPublisher).publishBookAvailable(nextWaiting);
+    }
+
+    @Test
+    void expireNotifiedReservations_whenExpired_shouldMarkExpiredAndNotifyNextWaiting() {
+        Reservation expired = new Reservation(3L, 10L, "1984", 1L, "Ahmet Yılmaz",
+                ReservationStatus.NOTIFIED, LocalDateTime.now().minusHours(60), LocalDateTime.now().minusHours(50));
+        expired.setExpiresAt(LocalDateTime.now().minusHours(2));
+        Reservation nextWaiting = new Reservation(4L, 10L, "1984", 2L, "Ayşe Demir",
+                ReservationStatus.WAITING, LocalDateTime.now().minusHours(40), null);
+
+        when(reservationRepository.findByStatusAndExpiresAtBefore(eq(ReservationStatus.NOTIFIED), any(LocalDateTime.class)))
+                .thenReturn(List.of(expired));
+        when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(10L, ReservationStatus.WAITING))
+                .thenReturn(Optional.of(nextWaiting));
+
+        reservationService.expireNotifiedReservations();
+
+        assertEquals(ReservationStatus.EXPIRED, expired.getStatus());
+        assertEquals(ReservationStatus.NOTIFIED, nextWaiting.getStatus());
+        assertNotNull(nextWaiting.getExpiresAt());
+        verify(eventPublisher).publishBookAvailable(nextWaiting);
     }
 }

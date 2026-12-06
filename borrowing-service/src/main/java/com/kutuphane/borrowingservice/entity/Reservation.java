@@ -29,6 +29,10 @@ public class Reservation {
 
     private LocalDateTime createdAt;
     private LocalDateTime notifiedAt;
+    private LocalDateTime expiresAt; // Bildirilen üyenin kitabı ödünç alabileceği son zaman
+
+    @Version
+    private Long version; // Eşzamanlı iptal / süre aşımı çakışmalarını önler
 
     public Reservation(Long id, Long bookId, String bookTitle, Long memberId, String memberName,
                        ReservationStatus status, LocalDateTime createdAt, LocalDateTime notifiedAt) {

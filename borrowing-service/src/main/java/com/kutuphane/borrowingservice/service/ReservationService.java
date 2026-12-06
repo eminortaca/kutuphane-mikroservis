@@ -15,6 +15,8 @@ import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import com.kutuphane.borrowingservice.repository.ReservationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -38,6 +40,9 @@ public class ReservationService {
     private final BookClient bookClient;
     private final MemberClient memberClient;
     private final BorrowingEventPublisher eventPublisher;
+
+    @Value("${borrowing.reservation-expiry-hours:48}")
+    private long reservationExpiryHours = 48;
 
     // 1. Stoğu bitmiş kitap için sıraya gir
     public Reservation createReservation(Long bookId, Long memberId) {
@@ -81,11 +86,13 @@ public class ReservationService {
         }
         return reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(bookId, ReservationStatus.WAITING)
                 .map(reservation -> {
+                    LocalDateTime now = LocalDateTime.now();
                     reservation.setStatus(ReservationStatus.NOTIFIED);
-                    reservation.setNotifiedAt(LocalDateTime.now());
+                    reservation.setNotifiedAt(now);
+                    reservation.setExpiresAt(now.plusHours(reservationExpiryHours));
                     Reservation updated = reservationRepository.save(reservation);
-                    log.info("Sıradaki üye bilgilendirme için işaretlendi: reservationId={}, bookId={}, memberId={}",
-                            updated.getId(), bookId, updated.getMemberId());
+                    log.info("Sıradaki üye bilgilendirme için işaretlendi: reservationId={}, bookId={}, memberId={}, expiresAt={}",
+                            updated.getId(), bookId, updated.getMemberId(), updated.getExpiresAt());
                     return updated;
                 });
     }
@@ -134,7 +141,40 @@ public class ReservationService {
                     "Yalnızca bekleyen veya bildirim gönderilmiş rezervasyonlar iptal edilebilir!");
         }
 
+        boolean wasNotified = reservation.getStatus() == ReservationStatus.NOTIFIED;
         reservation.setStatus(ReservationStatus.CANCELLED);
-        return reservationRepository.save(reservation);
+        Reservation saved = reservationRepository.save(reservation);
+        if (wasNotified) {
+            notifyNextWaitingMember(saved.getBookId());
+        }
+        return saved;
+    }
+
+    // 6. Bildirim sonrası süresi dolan rezervasyonları EXPIRED yapıp sıradaki üyeye geçir
+    @Scheduled(fixedRate = 60000)
+    public void expireNotifiedReservations() {
+        List<Reservation> expiredReservations = reservationRepository.findByStatusAndExpiresAtBefore(
+                ReservationStatus.NOTIFIED, LocalDateTime.now());
+        for (Reservation reservation : expiredReservations) {
+            reservation.setStatus(ReservationStatus.EXPIRED);
+            reservationRepository.save(reservation);
+            log.info("Rezervasyon süresi doldu (EXPIRED): reservationId={}, bookId={}, memberId={}",
+                    reservation.getId(), reservation.getBookId(), reservation.getMemberId());
+            notifyNextWaitingMember(reservation.getBookId());
+        }
+    }
+
+    public long countNotifiedReservations(Long bookId) {
+        if (bookId == null) {
+            return 0L;
+        }
+        return reservationRepository.countByBookIdAndStatus(bookId, ReservationStatus.NOTIFIED);
+    }
+
+    public boolean hasNotifiedReservation(Long bookId, Long memberId) {
+        if (bookId == null || memberId == null) {
+            return false;
+        }
+        return reservationRepository.existsByBookIdAndMemberIdAndStatus(bookId, memberId, ReservationStatus.NOTIFIED);
     }
 }

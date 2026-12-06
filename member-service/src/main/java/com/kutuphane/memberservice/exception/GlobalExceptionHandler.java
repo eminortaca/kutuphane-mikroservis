@@ -27,6 +27,18 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    // Üyenin aktif ödüncü veya ödenmemiş cezası varsa silinemez -> 409
+    @ExceptionHandler(MemberInUseException.class)
+    public ResponseEntity<ErrorResponse> handleMemberInUse(MemberInUseException ex) {
+        return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // Borrowing-Service'e ulaşılamıyor -> 503
+    @ExceptionHandler(BorrowingServiceUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleBorrowingServiceUnavailable(BorrowingServiceUnavailableException ex) {
+        return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
     // Girdi doğrulama hatası (@Valid) -> 400
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex) {

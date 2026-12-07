@@ -1,0 +1,108 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-borrowings-table
+      author: kutuphane
+      comment: Ödünç kayıtları tablosunu oluşturur (mevcut veritabanında varsa atlanıp uygulanmış sayılır)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: borrowings
+      changes:
+        - createTable:
+            tableName: borrowings
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_borrowings
+                    nullable: false
+              - column:
+                  name: book_id
+                  type: BIGINT
+              - column:
+                  name: book_title
+                  type: VARCHAR(255)
+              - column:
+                  name: member_id
+                  type: BIGINT
+              - column:
+                  name: borrower_name
+                  type: VARCHAR(255)
+              - column:
+                  name: borrow_date
+                  type: DATE
+              - column:
+                  name: due_date
+                  type: DATE
+              - column:
+                  name: return_date
+                  type: DATE
+              - column:
+                  name: renew_count
+                  type: INTEGER
+              - column:
+                  name: late_fee
+                  type: DOUBLE PRECISION
+              - column:
+                  name: late_fee_paid
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: status
+                  type: VARCHAR(255)
+              - column:
+                  name: version
+                  type: BIGINT
+
+  - changeSet:
+      id: 001-create-reservations-table
+      author: kutuphane
+      comment: Kitap rezervasyonları tablosunu oluşturur (mevcut veritabanında varsa atlanıp uygulanmış sayılır)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: reservations
+      changes:
+        - createTable:
+            tableName: reservations
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_reservations
+                    nullable: false
+              - column:
+                  name: book_id
+                  type: BIGINT
+              - column:
+                  name: book_title
+                  type: VARCHAR(255)
+              - column:
+                  name: member_id
+                  type: BIGINT
+              - column:
+                  name: member_name
+                  type: VARCHAR(255)
+              - column:
+                  name: status
+                  type: VARCHAR(255)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+              - column:
+                  name: notified_at
+                  type: TIMESTAMP
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP
+              - column:
+                  name: version
+                  type: BIGINT

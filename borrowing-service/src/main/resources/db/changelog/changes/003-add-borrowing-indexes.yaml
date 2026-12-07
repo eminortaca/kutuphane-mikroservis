@@ -1,0 +1,120 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-add-borrowings-status-index
+      author: kutuphane
+      comment: Ödünç durumu sorguları için indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: borrowings
+                indexName: idx_borrowings_status
+      changes:
+        - createIndex:
+            tableName: borrowings
+            indexName: idx_borrowings_status
+            columns:
+              - column:
+                  name: status
+
+  - changeSet:
+      id: 003-add-borrowings-member-status-index
+      author: kutuphane
+      comment: Üye ve durum bazlı ödünç sorguları için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: borrowings
+                indexName: idx_borrowings_member_status
+      changes:
+        - createIndex:
+            tableName: borrowings
+            indexName: idx_borrowings_member_status
+            columns:
+              - column:
+                  name: member_id
+              - column:
+                  name: status
+
+  - changeSet:
+      id: 003-add-borrowings-book-status-index
+      author: kutuphane
+      comment: Kitap ve durum bazlı ödünç kontrolleri için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: borrowings
+                indexName: idx_borrowings_book_status
+      changes:
+        - createIndex:
+            tableName: borrowings
+            indexName: idx_borrowings_book_status
+            columns:
+              - column:
+                  name: book_id
+              - column:
+                  name: status
+
+  - changeSet:
+      id: 003-add-reservations-book-status-created-index
+      author: kutuphane
+      comment: Kitap bazlı FIFO rezervasyon kuyruğu sorguları için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: reservations
+                indexName: idx_reservations_book_status_created
+      changes:
+        - createIndex:
+            tableName: reservations
+            indexName: idx_reservations_book_status_created
+            columns:
+              - column:
+                  name: book_id
+              - column:
+                  name: status
+              - column:
+                  name: created_at
+
+  - changeSet:
+      id: 003-add-reservations-member-status-index
+      author: kutuphane
+      comment: Üye bazlı rezervasyon sorguları için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: reservations
+                indexName: idx_reservations_member_status
+      changes:
+        - createIndex:
+            tableName: reservations
+            indexName: idx_reservations_member_status
+            columns:
+              - column:
+                  name: member_id
+              - column:
+                  name: status
+
+  - changeSet:
+      id: 003-add-reservations-status-expires-index
+      author: kutuphane
+      comment: Süresi dolan rezervasyon taraması için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: reservations
+                indexName: idx_reservations_status_expires
+      changes:
+        - createIndex:
+            tableName: reservations
+            indexName: idx_reservations_status_expires
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: expires_at

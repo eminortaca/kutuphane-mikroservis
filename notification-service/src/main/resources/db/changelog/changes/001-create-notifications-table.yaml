@@ -1,0 +1,52 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-notifications-table
+      author: kutuphane
+      comment: Bildirimler tablosunu oluşturur (mevcut veritabanında varsa atlanıp uygulanmış sayılır)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: notifications
+      changes:
+        - createTable:
+            tableName: notifications
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_notifications
+                    nullable: false
+              - column:
+                  name: member_id
+                  type: BIGINT
+              - column:
+                  name: recipient_name
+                  type: VARCHAR(255)
+              - column:
+                  name: borrowing_id
+                  type: BIGINT
+              - column:
+                  name: book_title
+                  type: VARCHAR(255)
+              - column:
+                  name: type
+                  type: VARCHAR(255)
+              - column:
+                  name: message
+                  type: VARCHAR(500)
+              - column:
+                  name: is_read
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+              - column:
+                  name: correlation_id
+                  type: VARCHAR(255)

@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-create-members-table.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-add-members-indexes.yaml
+      relativeToChangelogFile: true

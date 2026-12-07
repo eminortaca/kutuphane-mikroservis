@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-add-books-category-index
+      author: kutuphane
+      comment: Kategori filtreleme sorguları için indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: books
+                indexName: idx_books_category
+      changes:
+        - createIndex:
+            tableName: books
+            indexName: idx_books_category
+            columns:
+              - column:
+                  name: category

@@ -1,0 +1,75 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-add-borrowings-late-fee-paid
+      author: kutuphane
+      comment: Eski veritabanlarında eksikse borrowings tablosuna late_fee_paid sütununu ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: borrowings
+        - not:
+            - columnExists:
+                tableName: borrowings
+                columnName: late_fee_paid
+      changes:
+        - addColumn:
+            tableName: borrowings
+            columns:
+              - column:
+                  name: late_fee_paid
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+
+  - changeSet:
+      id: 002-add-reservations-expires-at
+      author: kutuphane
+      comment: Eski veritabanlarında eksikse reservations tablosuna expires_at sütununu ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: reservations
+        - not:
+            - columnExists:
+                tableName: reservations
+                columnName: expires_at
+      changes:
+        - addColumn:
+            tableName: reservations
+            columns:
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP
+
+  - changeSet:
+      id: 002-add-reservations-version
+      author: kutuphane
+      comment: Eski veritabanlarında eksikse reservations tablosuna iyimser kilitleme (version) sütununu ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: reservations
+        - not:
+            - columnExists:
+                tableName: reservations
+                columnName: version
+      changes:
+        - addColumn:
+            tableName: reservations
+            columns:
+              - column:
+                  name: version
+                  type: BIGINT
+                  defaultValueNumeric: 0
+
+  - changeSet:
+      id: 002-drop-legacy-reservations-status-check
+      author: kutuphane
+      dbms: postgresql
+      comment: Hibernate'in eski ddl-auto=update ile oluşturduğu EXPIRED içermeyen CHECK kısıtını varsa kaldırır
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: reservations
+      changes:
+        - sql:
+            sql: ALTER TABLE reservations DROP CONSTRAINT IF EXISTS reservations_status_check;

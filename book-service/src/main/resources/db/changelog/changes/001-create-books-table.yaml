@@ -1,0 +1,46 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-books-table
+      author: kutuphane
+      comment: Kitaplar tablosunu oluşturur (mevcut veritabanında varsa atlanıp uygulanmış sayılır)
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - tableExists:
+                tableName: books
+      changes:
+        - createTable:
+            tableName: books
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_books
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+              - column:
+                  name: author
+                  type: VARCHAR(255)
+              - column:
+                  name: isbn
+                  type: VARCHAR(255)
+                  constraints:
+                    unique: true
+                    uniqueConstraintName: uk_books_isbn
+              - column:
+                  name: category
+                  type: VARCHAR(255)
+              - column:
+                  name: publish_year
+                  type: INTEGER
+              - column:
+                  name: stock
+                  type: INTEGER
+              - column:
+                  name: total_copies
+                  type: INTEGER

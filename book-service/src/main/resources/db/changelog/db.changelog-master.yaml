@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-create-books-table.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-add-books-indexes.yaml
+      relativeToChangelogFile: true

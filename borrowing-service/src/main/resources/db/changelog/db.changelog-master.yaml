@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-create-borrowing-tables.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-sync-legacy-columns.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/003-add-borrowing-indexes.yaml
+      relativeToChangelogFile: true

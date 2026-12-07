@@ -1,0 +1,60 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-add-notifications-created-at-index
+      author: kutuphane
+      comment: Tarihe göre sıralı bildirim listesi için indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: notifications
+                indexName: idx_notifications_created_at
+      changes:
+        - createIndex:
+            tableName: notifications
+            indexName: idx_notifications_created_at
+            columns:
+              - column:
+                  name: created_at
+
+  - changeSet:
+      id: 002-add-notifications-member-read-created-index
+      author: kutuphane
+      comment: Üye ve okunma durumuna göre sıralı bildirim sorguları için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: notifications
+                indexName: idx_notifications_member_read_created
+      changes:
+        - createIndex:
+            tableName: notifications
+            indexName: idx_notifications_member_read_created
+            columns:
+              - column:
+                  name: member_id
+              - column:
+                  name: is_read
+              - column:
+                  name: created_at
+
+  - changeSet:
+      id: 002-add-notifications-read-created-index
+      author: kutuphane
+      comment: Okunmamış bildirim sorguları için bileşik indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: notifications
+                indexName: idx_notifications_read_created
+      changes:
+        - createIndex:
+            tableName: notifications
+            indexName: idx_notifications_read_created
+            columns:
+              - column:
+                  name: is_read
+              - column:
+                  name: created_at

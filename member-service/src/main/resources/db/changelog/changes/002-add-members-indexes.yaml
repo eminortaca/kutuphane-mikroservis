@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-add-members-status-index
+      author: kutuphane
+      comment: Üye durumu filtreleri için indeks ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: members
+                indexName: idx_members_status
+      changes:
+        - createIndex:
+            tableName: members
+            indexName: idx_members_status
+            columns:
+              - column:
+                  name: status

@@ -8,12 +8,14 @@ import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
 import com.kutuphane.borrowingservice.entity.Reservation;
-import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BookAlreadyReturnedException;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingFailedException;
 import com.kutuphane.borrowingservice.exception.BorrowingNotFoundException;
 import com.kutuphane.borrowingservice.exception.BorrowingRuleViolationException;
+import com.kutuphane.borrowingservice.outbox.OutboxEvent;
+import com.kutuphane.borrowingservice.outbox.OutboxEventService;
+import com.kutuphane.borrowingservice.outbox.OutboxRelay;
 import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,11 +44,15 @@ public class BorrowingService {
     private final BorrowingRepository borrowingRepository;
     private final BookClient bookClient;
     private final MemberClient memberClient;
-    private final BorrowingEventPublisher eventPublisher;
+    private final OutboxEventService outboxEventService;
+    private final OutboxRelay outboxRelay;
     private final ReservationService reservationService;
     private final TransactionTemplate transactionTemplate;
 
-    private record ReturnTxResult(Borrowing borrowing, Reservation notifiedReservation) {
+    private record BorrowTxResult(Borrowing borrowing, Long outboxEventId) {
+    }
+
+    private record ReturnTxResult(Borrowing borrowing, List<Long> outboxEventIds) {
     }
 
     @Value("${borrowing.default-duration-days:14}")
@@ -120,12 +126,13 @@ public class BorrowingService {
         borrowing.setLateFeePaid(false);
         borrowing.setStatus(isAlreadyOverdue ? BorrowingStatus.OVERDUE : BorrowingStatus.BORROWED);
 
-        Borrowing saved;
+        BorrowTxResult txResult;
         try {
-            saved = transactionTemplate.execute(status -> {
+            txResult = transactionTemplate.execute(status -> {
                 Borrowing persisted = borrowingRepository.save(borrowing);
                 reservationService.markReservationFulfilledIfPresent(memberId, bookId);
-                return persisted;
+                OutboxEvent outbox = outboxEventService.enqueueBookBorrowed(persisted);
+                return new BorrowTxResult(persisted, outbox != null ? outbox.getId() : null);
             });
         } catch (Exception ex) {
             // 4. ADIM (TELAFİ): Stok düştü ama yerel DB işlemi başarısız (transaction rollback edildi) -> stoğu geri ver!
@@ -134,9 +141,9 @@ public class BorrowingService {
             throw new BorrowingFailedException("Ödünç alma kaydı oluşturulamadı, işlem geri alındı.");
         }
 
-        // Olay yayını veritabanı commit edildikten sonra yapılır; RabbitMQ hatası Saga telafisini tetiklemez.
-        eventPublisher.publishBookBorrowed(saved);
-        return saved;
+        // Olay DB'ye atomik olarak yazıldı; commit sonrası gecikmesiz RabbitMQ teslimatı denenir.
+        outboxRelay.tryRelayNow(txResult.outboxEventId());
+        return txResult.borrowing();
     }
 
     // Ödünç süresini uzatma (max 1 kez)
@@ -196,7 +203,18 @@ public class BorrowingService {
                 Borrowing persisted = borrowingRepository.save(borrowing);
                 Reservation notified = reservationService.markNextWaitingMemberNotified(persisted.getBookId())
                         .orElse(null);
-                return new ReturnTxResult(persisted, notified);
+                List<Long> outboxIds = new ArrayList<>();
+                OutboxEvent returnedOutbox = outboxEventService.enqueueBookReturned(persisted);
+                if (returnedOutbox != null && returnedOutbox.getId() != null) {
+                    outboxIds.add(returnedOutbox.getId());
+                }
+                if (notified != null) {
+                    OutboxEvent availableOutbox = outboxEventService.enqueueBookAvailable(notified);
+                    if (availableOutbox != null && availableOutbox.getId() != null) {
+                        outboxIds.add(availableOutbox.getId());
+                    }
+                }
+                return new ReturnTxResult(persisted, outboxIds);
             });
         } catch (ObjectOptimisticLockingFailureException ex) {
             // TELAFİ: Stok artırıldı ama eşzamanlı iade çakıştı (transaction rollback edildi) -> artırılan stoğu geri düşür ve 409 fırlat
@@ -212,11 +230,8 @@ public class BorrowingService {
             throw new BorrowingFailedException("Kitap iade kaydı güncellenemedi, işlem geri alındı.");
         }
 
-        // Olay yayınları veritabanı commit edildikten sonra yapılır.
-        eventPublisher.publishBookReturned(returnResult.borrowing());
-        if (returnResult.notifiedReservation() != null) {
-            eventPublisher.publishBookAvailable(returnResult.notifiedReservation());
-        }
+        // Olaylar DB'ye atomik olarak yazıldı; commit sonrası gecikmesiz RabbitMQ teslimatı denenir.
+        outboxRelay.tryRelayAllNow(returnResult.outboxEventIds());
         return returnResult.borrowing();
     }
 
@@ -303,8 +318,18 @@ public class BorrowingService {
         }
 
         if (!updated.isEmpty()) {
-            borrowingRepository.saveAll(updated);
-            newlyOverdue.forEach(eventPublisher::publishBookOverdue);
+            List<Long> outboxIds = transactionTemplate.execute(status -> {
+                borrowingRepository.saveAll(updated);
+                List<Long> ids = new ArrayList<>();
+                for (Borrowing overdue : newlyOverdue) {
+                    OutboxEvent outbox = outboxEventService.enqueueBookOverdue(overdue);
+                    if (outbox != null && outbox.getId() != null) {
+                        ids.add(outbox.getId());
+                    }
+                }
+                return ids;
+            });
+            outboxRelay.tryRelayAllNow(outboxIds);
             log.info("{} adet gecikmiş ödünç kaydı OVERDUE olarak güncellendi.", updated.size());
         }
     }

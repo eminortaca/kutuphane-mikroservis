@@ -8,3 +8,6 @@ databaseChangeLog:
   - include:
       file: changes/003-add-borrowing-indexes.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/004-create-outbox-events-table.yaml
+      relativeToChangelogFile: true

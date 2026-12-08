@@ -78,11 +78,15 @@ public class BorrowingEventPublisher {
         sendEvent(event, routingKey);
     }
 
+    public void sendEventOrThrow(BorrowingEvent event, String routingKey) {
+        rabbitTemplate.convertAndSend(EXCHANGE_NAME, routingKey, event);
+        log.info("RabbitMQ olayı yayınlandı: type={}, eventId={}, recordId={}, routingKey={}",
+                event.eventType(), event.eventId(), event.borrowingId(), routingKey);
+    }
+
     private void sendEvent(BorrowingEvent event, String routingKey) {
         try {
-            rabbitTemplate.convertAndSend(EXCHANGE_NAME, routingKey, event);
-            log.info("RabbitMQ olayı yayınlandı: type={}, eventId={}, recordId={}, routingKey={}",
-                    event.eventType(), event.eventId(), event.borrowingId(), routingKey);
+            sendEventOrThrow(event, routingKey);
         } catch (Exception ex) {
             log.warn("RabbitMQ olayı gönderilemedi (servis akışı etkilenmedi): type={}, eventId={}, recordId={}, sebep={}",
                     event.eventType(), event.eventId(), event.borrowingId(), ex.getMessage());

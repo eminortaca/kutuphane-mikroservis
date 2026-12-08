@@ -92,6 +92,8 @@ class LiquibaseLegacySchemaTest {
             assertEquals("EXECUTED", changeLogs.get("003-add-reservations-book-status-created-index"));
             assertEquals("EXECUTED", changeLogs.get("003-add-reservations-member-status-index"));
             assertEquals("EXECUTED", changeLogs.get("003-add-reservations-status-expires-index"));
+            assertEquals("EXECUTED", changeLogs.get("004-create-outbox-events-table"));
+            assertEquals("EXECUTED", changeLogs.get("004-add-outbox-events-poll-index"));
 
             // Mevcut satırlar korunmuş ve yeni sütunlar güvenli varsayılan değerleri almış olmalı
             assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM borrowings", Integer.class));

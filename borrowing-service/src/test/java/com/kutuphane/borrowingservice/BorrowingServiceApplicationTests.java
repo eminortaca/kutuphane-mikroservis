@@ -39,6 +39,8 @@ class BorrowingServiceApplicationTests {
         assertEquals("EXECUTED", executed.get("003-add-reservations-book-status-created-index"));
         assertEquals("EXECUTED", executed.get("003-add-reservations-member-status-index"));
         assertEquals("EXECUTED", executed.get("003-add-reservations-status-expires-index"));
+        assertEquals("EXECUTED", executed.get("004-create-outbox-events-table"));
+        assertEquals("EXECUTED", executed.get("004-add-outbox-events-poll-index"));
     }
 
 }

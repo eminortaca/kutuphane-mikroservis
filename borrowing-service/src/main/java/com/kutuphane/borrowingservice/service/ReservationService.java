@@ -7,10 +7,12 @@ import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
 import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.entity.ReservationStatus;
-import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingRuleViolationException;
 import com.kutuphane.borrowingservice.exception.ReservationNotFoundException;
+import com.kutuphane.borrowingservice.outbox.OutboxEvent;
+import com.kutuphane.borrowingservice.outbox.OutboxEventService;
+import com.kutuphane.borrowingservice.outbox.OutboxRelay;
 import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import com.kutuphane.borrowingservice.repository.ReservationRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,7 +42,12 @@ public class ReservationService {
     private final BorrowingRepository borrowingRepository;
     private final BookClient bookClient;
     private final MemberClient memberClient;
-    private final BorrowingEventPublisher eventPublisher;
+    private final OutboxEventService outboxEventService;
+    private final OutboxRelay outboxRelay;
+    private final TransactionTemplate transactionTemplate;
+
+    private record CancelTxResult(Reservation reservation, Long outboxEventId) {
+    }
 
     @Value("${borrowing.reservation-expiry-hours:48}")
     private long reservationExpiryHours = 48;
@@ -97,9 +105,19 @@ public class ReservationService {
                 });
     }
 
-    // Kitap iade edildiğinde sırada bekleyen ilk üyeyi işaretler ve RabbitMQ üzerinden BOOK_AVAILABLE bildirimi yayınlar
+    // Kitap iade edildiğinde sırada bekleyen ilk üyeyi işaretler ve Outbox üzerinden BOOK_AVAILABLE bildirimi planlar
     public void notifyNextWaitingMember(Long bookId) {
-        markNextWaitingMemberNotified(bookId).ifPresent(eventPublisher::publishBookAvailable);
+        Long outboxId = transactionTemplate.execute(status -> markNextWaitingMemberAndEnqueue(bookId));
+        outboxRelay.tryRelayNow(outboxId);
+    }
+
+    private Long markNextWaitingMemberAndEnqueue(Long bookId) {
+        return markNextWaitingMemberNotified(bookId)
+                .map(updated -> {
+                    OutboxEvent outbox = outboxEventService.enqueueBookAvailable(updated);
+                    return outbox != null ? outbox.getId() : null;
+                })
+                .orElse(null);
     }
 
     // 3. Üye beklediği kitabı ödünç aldığında rezervasyonu tamamlandı (FULFILLED) olarak kapat
@@ -142,12 +160,16 @@ public class ReservationService {
         }
 
         boolean wasNotified = reservation.getStatus() == ReservationStatus.NOTIFIED;
-        reservation.setStatus(ReservationStatus.CANCELLED);
-        Reservation saved = reservationRepository.save(reservation);
-        if (wasNotified) {
-            notifyNextWaitingMember(saved.getBookId());
+        CancelTxResult result = transactionTemplate.execute(status -> {
+            reservation.setStatus(ReservationStatus.CANCELLED);
+            Reservation saved = reservationRepository.save(reservation);
+            Long outboxId = wasNotified ? markNextWaitingMemberAndEnqueue(saved.getBookId()) : null;
+            return new CancelTxResult(saved, outboxId);
+        });
+        if (result != null && result.outboxEventId() != null) {
+            outboxRelay.tryRelayNow(result.outboxEventId());
         }
-        return saved;
+        return result != null ? result.reservation() : reservation;
     }
 
     // 6. Bildirim sonrası süresi dolan rezervasyonları EXPIRED yapıp sıradaki üyeye geçir
@@ -156,11 +178,14 @@ public class ReservationService {
         List<Reservation> expiredReservations = reservationRepository.findByStatusAndExpiresAtBefore(
                 ReservationStatus.NOTIFIED, LocalDateTime.now());
         for (Reservation reservation : expiredReservations) {
-            reservation.setStatus(ReservationStatus.EXPIRED);
-            reservationRepository.save(reservation);
-            log.info("Rezervasyon süresi doldu (EXPIRED): reservationId={}, bookId={}, memberId={}",
-                    reservation.getId(), reservation.getBookId(), reservation.getMemberId());
-            notifyNextWaitingMember(reservation.getBookId());
+            Long outboxId = transactionTemplate.execute(status -> {
+                reservation.setStatus(ReservationStatus.EXPIRED);
+                reservationRepository.save(reservation);
+                log.info("Rezervasyon süresi doldu (EXPIRED): reservationId={}, bookId={}, memberId={}",
+                        reservation.getId(), reservation.getBookId(), reservation.getMemberId());
+                return markNextWaitingMemberAndEnqueue(reservation.getBookId());
+            });
+            outboxRelay.tryRelayNow(outboxId);
         }
     }
 

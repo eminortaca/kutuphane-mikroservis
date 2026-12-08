@@ -6,16 +6,22 @@ import com.kutuphane.borrowingservice.dto.BookDto;
 import com.kutuphane.borrowingservice.dto.MemberDto;
 import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.entity.ReservationStatus;
-import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingRuleViolationException;
+import com.kutuphane.borrowingservice.outbox.OutboxEvent;
+import com.kutuphane.borrowingservice.outbox.OutboxEventService;
+import com.kutuphane.borrowingservice.outbox.OutboxRelay;
 import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import com.kutuphane.borrowingservice.repository.ReservationRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,10 +47,22 @@ class ReservationServiceTest {
     private MemberClient memberClient;
 
     @Mock
-    private BorrowingEventPublisher eventPublisher;
+    private OutboxEventService outboxEventService;
+
+    @Mock
+    private OutboxRelay outboxRelay;
+
+    @Mock
+    private TransactionTemplate transactionTemplate;
 
     @InjectMocks
     private ReservationService reservationService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(transactionTemplate.execute(any()))
+                .thenAnswer(inv -> inv.<TransactionCallback<?>>getArgument(0).doInTransaction(mock(TransactionStatus.class)));
+    }
 
     @Test
     void createReservation_whenBookOutOfStock_shouldSaveWaitingReservation() {
@@ -89,13 +107,17 @@ class ReservationServiceTest {
         when(reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(10L, ReservationStatus.WAITING))
                 .thenReturn(Optional.of(waiting));
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
+        OutboxEvent outbox = new OutboxEvent();
+        outbox.setId(55L);
+        when(outboxEventService.enqueueBookAvailable(waiting)).thenReturn(outbox);
 
         reservationService.notifyNextWaitingMember(10L);
 
         assertEquals(ReservationStatus.NOTIFIED, waiting.getStatus());
         assertNotNull(waiting.getNotifiedAt());
         assertNotNull(waiting.getExpiresAt());
-        verify(eventPublisher).publishBookAvailable(waiting);
+        verify(outboxEventService).enqueueBookAvailable(waiting);
+        verify(outboxRelay).tryRelayNow(55L);
     }
 
     @Test
@@ -119,12 +141,16 @@ class ReservationServiceTest {
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
         when(reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(10L, ReservationStatus.WAITING))
                 .thenReturn(Optional.of(nextWaiting));
+        OutboxEvent outbox = new OutboxEvent();
+        outbox.setId(66L);
+        when(outboxEventService.enqueueBookAvailable(nextWaiting)).thenReturn(outbox);
 
         Reservation cancelled = reservationService.cancelReservation(3L, "MEMBER", 1L);
 
         assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
         assertEquals(ReservationStatus.NOTIFIED, nextWaiting.getStatus());
-        verify(eventPublisher).publishBookAvailable(nextWaiting);
+        verify(outboxEventService).enqueueBookAvailable(nextWaiting);
+        verify(outboxRelay).tryRelayNow(66L);
     }
 
     @Test
@@ -140,12 +166,16 @@ class ReservationServiceTest {
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
         when(reservationRepository.findFirstByBookIdAndStatusOrderByCreatedAtAsc(10L, ReservationStatus.WAITING))
                 .thenReturn(Optional.of(nextWaiting));
+        OutboxEvent outbox = new OutboxEvent();
+        outbox.setId(77L);
+        when(outboxEventService.enqueueBookAvailable(nextWaiting)).thenReturn(outbox);
 
         reservationService.expireNotifiedReservations();
 
         assertEquals(ReservationStatus.EXPIRED, expired.getStatus());
         assertEquals(ReservationStatus.NOTIFIED, nextWaiting.getStatus());
         assertNotNull(nextWaiting.getExpiresAt());
-        verify(eventPublisher).publishBookAvailable(nextWaiting);
+        verify(outboxEventService).enqueueBookAvailable(nextWaiting);
+        verify(outboxRelay).tryRelayNow(77L);
     }
 }

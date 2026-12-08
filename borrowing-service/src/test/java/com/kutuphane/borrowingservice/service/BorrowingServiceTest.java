@@ -8,10 +8,12 @@ import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
 import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.entity.ReservationStatus;
-import com.kutuphane.borrowingservice.event.BorrowingEventPublisher;
 import com.kutuphane.borrowingservice.exception.BorrowingAccessDeniedException;
 import com.kutuphane.borrowingservice.exception.BorrowingFailedException;
 import com.kutuphane.borrowingservice.exception.BorrowingRuleViolationException;
+import com.kutuphane.borrowingservice.outbox.OutboxEvent;
+import com.kutuphane.borrowingservice.outbox.OutboxEventService;
+import com.kutuphane.borrowingservice.outbox.OutboxRelay;
 import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,7 +48,10 @@ class BorrowingServiceTest {
     private MemberClient memberClient;
 
     @Mock
-    private BorrowingEventPublisher eventPublisher;
+    private OutboxEventService outboxEventService;
+
+    @Mock
+    private OutboxRelay outboxRelay;
 
     @Mock
     private ReservationService reservationService;
@@ -79,6 +84,9 @@ class BorrowingServiceTest {
             b.setId(1L);
             return b;
         });
+        OutboxEvent outbox = new OutboxEvent();
+        outbox.setId(100L);
+        when(outboxEventService.enqueueBookBorrowed(any(Borrowing.class))).thenReturn(outbox);
 
         Borrowing result = borrowingService.borrowBook(10L, 1L, null, null);
 
@@ -87,6 +95,8 @@ class BorrowingServiceTest {
         assertEquals(LocalDate.now().plusDays(14), result.getDueDate());
         assertEquals("Ahmet Yılmaz", result.getBorrowerName());
         verify(bookClient).decreaseStock(10L);
+        verify(outboxEventService).enqueueBookBorrowed(result);
+        verify(outboxRelay).tryRelayNow(100L);
     }
 
     @Test
@@ -266,7 +276,8 @@ class BorrowingServiceTest {
                 () -> borrowingService.borrowBook(10L, 1L, null, null));
 
         verify(bookClient).increaseStock(10L);
-        verify(eventPublisher, never()).publishBookBorrowed(any());
+        verify(outboxEventService, never()).enqueueBookBorrowed(any());
+        verify(outboxRelay, never()).tryRelayNow(any());
     }
 
     @Test
@@ -282,8 +293,9 @@ class BorrowingServiceTest {
 
         verify(bookClient).increaseStock(10L);
         verify(bookClient).decreaseStock(10L);
-        verify(eventPublisher, never()).publishBookReturned(any());
-        verify(eventPublisher, never()).publishBookAvailable(any());
+        verify(outboxEventService, never()).enqueueBookReturned(any());
+        verify(outboxEventService, never()).enqueueBookAvailable(any());
+        verify(outboxRelay, never()).tryRelayAllNow(anyList());
     }
 
     @Test
@@ -295,12 +307,19 @@ class BorrowingServiceTest {
         when(borrowingRepository.findById(1L)).thenReturn(Optional.of(existing));
         when(borrowingRepository.save(any(Borrowing.class))).thenAnswer(inv -> inv.getArgument(0));
         when(reservationService.markNextWaitingMemberNotified(10L)).thenReturn(Optional.of(notified));
+        OutboxEvent returnedOutbox = new OutboxEvent();
+        returnedOutbox.setId(201L);
+        OutboxEvent availableOutbox = new OutboxEvent();
+        availableOutbox.setId(202L);
+        when(outboxEventService.enqueueBookReturned(any(Borrowing.class))).thenReturn(returnedOutbox);
+        when(outboxEventService.enqueueBookAvailable(notified)).thenReturn(availableOutbox);
 
         Borrowing returned = borrowingService.returnBook(1L);
 
         assertEquals(BorrowingStatus.RETURNED, returned.getStatus());
-        verify(eventPublisher).publishBookReturned(returned);
-        verify(eventPublisher).publishBookAvailable(notified);
+        verify(outboxEventService).enqueueBookReturned(returned);
+        verify(outboxEventService).enqueueBookAvailable(notified);
+        verify(outboxRelay).tryRelayAllNow(List.of(201L, 202L));
     }
 
     @Test

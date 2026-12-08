@@ -36,6 +36,10 @@ public class Notification {
     private LocalDateTime createdAt;
     private String correlationId;
 
+    // Aynı eventId'li olayın ikinci kez işlenmesini engellemek için tekil olay kimliği
+    @Column(name = "event_id", length = 64, unique = true)
+    private String eventId;
+
     public Notification(Long id, Long memberId, String recipientName, Long borrowingId, String bookTitle,
                         NotificationType type, String message, boolean read, LocalDateTime createdAt,
                         String correlationId) {

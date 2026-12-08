@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-add-notification-event-id
+      author: kutuphane
+      comment: Bildirimler tablosuna idempotency için event_id sütunu ve tekil kısıt ekler
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                tableName: notifications
+                columnName: event_id
+      changes:
+        - addColumn:
+            tableName: notifications
+            columns:
+              - column:
+                  name: event_id
+                  type: VARCHAR(64)
+        - addUniqueConstraint:
+            tableName: notifications
+            columnNames: event_id
+            constraintName: uk_notifications_event_id

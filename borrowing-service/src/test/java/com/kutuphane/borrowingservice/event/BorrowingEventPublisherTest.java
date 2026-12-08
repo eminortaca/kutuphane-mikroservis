@@ -3,6 +3,8 @@ package com.kutuphane.borrowingservice.event;
 import com.kutuphane.borrowingservice.config.CorrelationIdFilter;
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import com.kutuphane.borrowingservice.entity.Reservation;
+import com.kutuphane.borrowingservice.entity.ReservationStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +17,8 @@ import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +59,32 @@ class BorrowingEventPublisherTest {
         assertEquals("1984", sent.bookTitle());
         assertEquals(1L, sent.memberId());
         assertEquals("cid-rabbit-01", sent.correlationId());
+        assertNotNull(sent.eventId());
+        assertDoesNotThrow(() -> UUID.fromString(sent.eventId()));
+        assertEquals(1, sent.schemaVersion());
+    }
+
+    @Test
+    void publishBookAvailable_shouldGenerateUniqueEventIdAndSchemaVersion() {
+        Reservation reservation = new Reservation(
+                9L, 10L, "1984", 2L, "Ayşe Demir",
+                ReservationStatus.NOTIFIED, LocalDateTime.now(), LocalDateTime.now()
+        );
+
+        publisher.publishBookAvailable(reservation);
+
+        ArgumentCaptor<BorrowingEvent> captor = ArgumentCaptor.forClass(BorrowingEvent.class);
+        verify(rabbitTemplate).convertAndSend(
+                eq(BorrowingEventPublisher.EXCHANGE_NAME),
+                eq(BorrowingEventPublisher.ROUTING_KEY_AVAILABLE),
+                captor.capture());
+
+        BorrowingEvent sent = captor.getValue();
+        assertEquals(BorrowingEventType.BOOK_AVAILABLE, sent.eventType());
+        assertEquals(9L, sent.borrowingId());
+        assertNotNull(sent.eventId());
+        assertDoesNotThrow(() -> UUID.fromString(sent.eventId()));
+        assertEquals(1, sent.schemaVersion());
     }
 
     @Test

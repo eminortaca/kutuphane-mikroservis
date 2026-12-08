@@ -30,7 +30,7 @@ class BorrowingEventListenerTest {
     void handleBorrowingEvent_shouldBindCorrelationIdToMdcAndClearAfterwards() {
         BorrowingEvent event = new BorrowingEvent(
                 NotificationType.BOOK_RETURNED, 7L, 1L, "Simyacı", 1L, "Ahmet Yılmaz",
-                LocalDate.now(), 0.0, LocalDateTime.now(), "cid-async-77");
+                LocalDate.now(), 0.0, LocalDateTime.now(), "cid-async-77", "evt-async-77", 1);
         AtomicReference<String> mdcDuringService = new AtomicReference<>();
         when(notificationService.createFromEvent(event)).thenAnswer(inv -> {
             mdcDuringService.set(MDC.get(CorrelationIdFilter.MDC_KEY));
@@ -42,5 +42,19 @@ class BorrowingEventListenerTest {
         assertEquals("cid-async-77", mdcDuringService.get());
         assertNull(MDC.get(CorrelationIdFilter.MDC_KEY));
         verify(notificationService).createFromEvent(event);
+    }
+
+    @Test
+    void handleBorrowingEvent_whenLegacyPayloadWithoutEventId_shouldStillDelegate() {
+        BorrowingEvent legacyEvent = new BorrowingEvent(
+                NotificationType.BOOK_BORROWED, 8L, 2L, "1984", 1L, "Ahmet Yılmaz",
+                LocalDate.now().plusDays(14), 0.0, LocalDateTime.now(), "cid-legacy-1");
+
+        listener.handleBorrowingEvent(legacyEvent);
+
+        assertNull(legacyEvent.eventId());
+        assertNull(legacyEvent.schemaVersion());
+        assertNull(MDC.get(CorrelationIdFilter.MDC_KEY));
+        verify(notificationService).createFromEvent(legacyEvent);
     }
 }

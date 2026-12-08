@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -33,7 +34,8 @@ class NotificationServiceTest {
     void createFromEvent_whenBookBorrowed_shouldSaveUnreadNotificationWithDueDate() {
         BorrowingEvent event = new BorrowingEvent(
                 NotificationType.BOOK_BORROWED, 10L, 2L, "1984", 1L, "Ahmet Yılmaz",
-                LocalDate.of(2026, 12, 10), 0.0, LocalDateTime.now(), "cid-100");
+                LocalDate.of(2026, 12, 10), 0.0, LocalDateTime.now(), "cid-100", "evt-100", 1);
+        when(notificationRepository.findByEventId("evt-100")).thenReturn(Optional.empty());
         when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> {
             Notification n = inv.getArgument(0);
             n.setId(1L);
@@ -46,8 +48,63 @@ class NotificationServiceTest {
         assertEquals(NotificationType.BOOK_BORROWED, saved.getType());
         assertFalse(saved.isRead());
         assertEquals("cid-100", saved.getCorrelationId());
+        assertEquals("evt-100", saved.getEventId());
         assertTrue(saved.getMessage().contains("1984"));
         assertTrue(saved.getMessage().contains("2026-12-10"));
+    }
+
+    @Test
+    void createFromEvent_whenSameEventIdArrivesTwice_shouldReturnExistingWithoutSaving() {
+        Notification existing = new Notification(10L, 1L, "Ahmet Yılmaz", 10L, "1984",
+                NotificationType.BOOK_BORROWED, "Mevcut bildirim", false, LocalDateTime.now(), "cid-100");
+        existing.setEventId("evt-dup-1");
+
+        BorrowingEvent duplicateEvent = new BorrowingEvent(
+                NotificationType.BOOK_BORROWED, 10L, 2L, "1984", 1L, "Ahmet Yılmaz",
+                LocalDate.of(2026, 12, 10), 0.0, LocalDateTime.now(), "cid-100", "evt-dup-1", 1);
+        when(notificationRepository.findByEventId("evt-dup-1")).thenReturn(Optional.of(existing));
+
+        Notification result = notificationService.createFromEvent(duplicateEvent);
+
+        assertSame(existing, result);
+        verify(notificationRepository, never()).save(any());
+    }
+
+    @Test
+    void createFromEvent_whenConcurrentDuplicateThrowsDataIntegrityViolation_shouldReturnExisting() {
+        Notification existing = new Notification(11L, 1L, "Ahmet Yılmaz", 10L, "1984",
+                NotificationType.BOOK_BORROWED, "Eşzamanlı kayıt", false, LocalDateTime.now(), "cid-100");
+        existing.setEventId("evt-race-1");
+
+        BorrowingEvent raceEvent = new BorrowingEvent(
+                NotificationType.BOOK_BORROWED, 10L, 2L, "1984", 1L, "Ahmet Yılmaz",
+                LocalDate.of(2026, 12, 10), 0.0, LocalDateTime.now(), "cid-100", "evt-race-1", 1);
+
+        when(notificationRepository.findByEventId("evt-race-1"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(existing));
+        when(notificationRepository.save(any(Notification.class)))
+                .thenThrow(new DataIntegrityViolationException("uk_notifications_event_id"));
+
+        Notification result = notificationService.createFromEvent(raceEvent);
+
+        assertSame(existing, result);
+        verify(notificationRepository).save(any(Notification.class));
+        verify(notificationRepository, times(2)).findByEventId("evt-race-1");
+    }
+
+    @Test
+    void createFromEvent_whenDataIntegrityViolationAndNotFound_shouldRethrow() {
+        BorrowingEvent event = new BorrowingEvent(
+                NotificationType.BOOK_BORROWED, 10L, 2L, "1984", 1L, "Ahmet Yılmaz",
+                LocalDate.of(2026, 12, 10), 0.0, LocalDateTime.now(), "cid-100", "evt-err-1", 1);
+
+        when(notificationRepository.findByEventId("evt-err-1")).thenReturn(Optional.empty());
+        when(notificationRepository.save(any(Notification.class)))
+                .thenThrow(new DataIntegrityViolationException("other constraint"));
+
+        assertThrows(DataIntegrityViolationException.class,
+                () -> notificationService.createFromEvent(event));
     }
 
     @Test

@@ -10,6 +10,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 // Ödünç alma, iade, gecikme ve rezervasyon müsaitlik olaylarını RabbitMQ exchange'ine yayınlar.
 // RabbitMQ erişilemez durumda olsa bile ana iş akışını bozmaz; yalnızca uyarı logu yazar.
@@ -18,6 +19,7 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class BorrowingEventPublisher {
 
+    public static final int CURRENT_SCHEMA_VERSION = 1;
     public static final String EXCHANGE_NAME = "kutuphane.borrowing.exchange";
     public static final String ROUTING_KEY_BORROWED = "borrowing.borrowed";
     public static final String ROUTING_KEY_RETURNED = "borrowing.returned";
@@ -50,7 +52,9 @@ public class BorrowingEventPublisher {
                 null,
                 0.0,
                 LocalDateTime.now(),
-                correlationId
+                correlationId,
+                UUID.randomUUID().toString(),
+                CURRENT_SCHEMA_VERSION
         );
         sendEvent(event, ROUTING_KEY_AVAILABLE);
     }
@@ -67,7 +71,9 @@ public class BorrowingEventPublisher {
                 borrowing.getDueDate(),
                 borrowing.getLateFee(),
                 LocalDateTime.now(),
-                correlationId
+                correlationId,
+                UUID.randomUUID().toString(),
+                CURRENT_SCHEMA_VERSION
         );
         sendEvent(event, routingKey);
     }
@@ -75,11 +81,11 @@ public class BorrowingEventPublisher {
     private void sendEvent(BorrowingEvent event, String routingKey) {
         try {
             rabbitTemplate.convertAndSend(EXCHANGE_NAME, routingKey, event);
-            log.info("RabbitMQ olayı yayınlandı: type={}, recordId={}, routingKey={}",
-                    event.eventType(), event.borrowingId(), routingKey);
+            log.info("RabbitMQ olayı yayınlandı: type={}, eventId={}, recordId={}, routingKey={}",
+                    event.eventType(), event.eventId(), event.borrowingId(), routingKey);
         } catch (Exception ex) {
-            log.warn("RabbitMQ olayı gönderilemedi (servis akışı etkilenmedi): type={}, recordId={}, sebep={}",
-                    event.eventType(), event.borrowingId(), ex.getMessage());
+            log.warn("RabbitMQ olayı gönderilemedi (servis akışı etkilenmedi): type={}, eventId={}, recordId={}, sebep={}",
+                    event.eventType(), event.eventId(), event.borrowingId(), ex.getMessage());
         }
     }
 }

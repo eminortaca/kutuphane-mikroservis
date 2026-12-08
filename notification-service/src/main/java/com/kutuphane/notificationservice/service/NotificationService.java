@@ -8,10 +8,12 @@ import com.kutuphane.notificationservice.exception.NotificationNotFoundException
 import com.kutuphane.notificationservice.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 // RabbitMQ'dan gelen ödünç olaylarını anlamlı bildirim kayıtlarına dönüştürür ve yönetir.
 @Slf4j
@@ -22,6 +24,19 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
 
     public Notification createFromEvent(BorrowingEvent event) {
+        String eventId = (event.eventId() != null && !event.eventId().isBlank())
+                ? event.eventId()
+                : null;
+
+        // Idempotency kontrolü: aynı eventId daha önce işlendiyse mevcut bildirimi döndür
+        if (eventId != null) {
+            Optional<Notification> existing = notificationRepository.findByEventId(eventId);
+            if (existing.isPresent()) {
+                log.info("Yinelenen olay atlandı (idempotency): eventId={}", eventId);
+                return existing.get();
+            }
+        }
+
         Notification notification = new Notification();
         notification.setMemberId(event.memberId());
         notification.setRecipientName(event.borrowerName());
@@ -32,11 +47,24 @@ public class NotificationService {
         notification.setRead(false);
         notification.setCreatedAt(event.occurredAt() != null ? event.occurredAt() : LocalDateTime.now());
         notification.setCorrelationId(event.correlationId());
+        notification.setEventId(eventId);
 
-        Notification saved = notificationRepository.save(notification);
-        log.info("Bildirim oluşturuldu: id={}, type={}, memberId={}, mesaj='{}'",
-                saved.getId(), saved.getType(), saved.getMemberId(), saved.getMessage());
-        return saved;
+        try {
+            Notification saved = notificationRepository.save(notification);
+            log.info("Bildirim oluşturuldu: id={}, eventId={}, type={}, memberId={}, mesaj='{}'",
+                    saved.getId(), saved.getEventId(), saved.getType(), saved.getMemberId(), saved.getMessage());
+            return saved;
+        } catch (DataIntegrityViolationException ex) {
+            // Eşzamanlı çift teslimde DB tekil kısıtı yakalanırsa mevcut kaydı döndür (DLQ'ya düşürme)
+            if (eventId != null) {
+                Optional<Notification> existing = notificationRepository.findByEventId(eventId);
+                if (existing.isPresent()) {
+                    log.info("Yinelenen olay atlandı (idempotency): eventId={}", eventId);
+                    return existing.get();
+                }
+            }
+            throw ex;
+        }
     }
 
     public List<Notification> getNotifications(Long memberId, boolean unreadOnly) {

@@ -54,8 +54,10 @@ class ReservationControllerTest {
         mockMvc.perform(put("/api/reservations/7/cancel")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
-                        .header("X-Auth-Member-Id", "2"))
+                        .header("X-Auth-Member-Id", "2")
+                        .header("X-Correlation-Id", "cid-reservation-403"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403));
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.correlationId").value("cid-reservation-403"));
     }
 }

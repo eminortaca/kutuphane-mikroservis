@@ -132,11 +132,13 @@ class BorrowingControllerTest {
         mockMvc.perform(put("/api/borrowings/1/return")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
-                        .header("X-Auth-Member-Id", "2"))
+                        .header("X-Auth-Member-Id", "2")
+                        .header("X-Correlation-Id", "cid-borrowing-403"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"))
-                .andExpect(jsonPath("$.message").value("Bu ödünç kaydına erişim yetkiniz yok!"));
+                .andExpect(jsonPath("$.message").value("Bu ödünç kaydına erişim yetkiniz yok!"))
+                .andExpect(jsonPath("$.correlationId").value("cid-borrowing-403"));
     }
 
     @Test

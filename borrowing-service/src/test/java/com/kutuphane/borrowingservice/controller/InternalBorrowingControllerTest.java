@@ -24,10 +24,12 @@ class InternalBorrowingControllerTest {
 
     @Test
     void getMemberBorrowingStatus_withoutInternalSecret_shouldReturn403() throws Exception {
-        mockMvc.perform(get("/internal/borrowings/member/1/has-active"))
+        mockMvc.perform(get("/internal/borrowings/member/1/has-active")
+                        .header("X-Correlation-Id", "cid-internal-403"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.error").value("Forbidden"));
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.correlationId").value("cid-internal-403"));
     }
 
     @Test

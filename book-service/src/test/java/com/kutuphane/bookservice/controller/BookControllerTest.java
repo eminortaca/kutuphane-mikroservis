@@ -98,10 +98,12 @@ class BookControllerTest {
         when(bookService.getBookById(99L)).thenThrow(new BookNotFoundException(99L));
 
         mockMvc.perform(get("/api/books/99")
-                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .header("X-Correlation-Id", "cid-book-404"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value("Kitap bulunamadı! ID: 99"));
+                .andExpect(jsonPath("$.message").value("Kitap bulunamadı! ID: 99"))
+                .andExpect(jsonPath("$.correlationId").value("cid-book-404"));
     }
 
     @Test

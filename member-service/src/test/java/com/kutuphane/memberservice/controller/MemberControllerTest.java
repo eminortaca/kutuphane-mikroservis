@@ -98,10 +98,12 @@ class MemberControllerTest {
         when(memberService.getMemberById(99L)).thenThrow(new MemberNotFoundException(99L));
 
         mockMvc.perform(get("/api/members/99")
-                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
+                        .header("X-Correlation-Id", "cid-member-404"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value("Üye bulunamadı! ID: 99"));
+                .andExpect(jsonPath("$.message").value("Üye bulunamadı! ID: 99"))
+                .andExpect(jsonPath("$.correlationId").value("cid-member-404"));
     }
 
     @Test

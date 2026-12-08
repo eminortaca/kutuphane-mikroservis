@@ -53,9 +53,11 @@ class NotificationControllerTest {
         mockMvc.perform(put("/api/notifications/1/read")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .header("X-Auth-Role", "MEMBER")
-                        .header("X-Auth-Member-Id", "2"))
+                        .header("X-Auth-Member-Id", "2")
+                        .header("X-Correlation-Id", "cid-notification-403"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.error").value("Forbidden"));
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.correlationId").value("cid-notification-403"));
     }
 }

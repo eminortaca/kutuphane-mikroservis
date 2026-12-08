@@ -1,5 +1,6 @@
 package com.kutuphane.apigateway.security;
 
+import com.kutuphane.apigateway.config.CorrelationIdWebFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -52,14 +53,16 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody(required = false) LoginRequest request) {
+    public ResponseEntity<?> login(
+            @RequestBody(required = false) LoginRequest request,
+            @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
         if (request == null || request.username() == null || request.password() == null) {
-            return unauthorized("Kullanıcı adı ve şifre zorunludur!");
+            return unauthorized("Kullanıcı adı ve şifre zorunludur!", correlationId);
         }
 
         DemoUser user = demoUsers.get(request.username().trim());
         if (user == null || !matchesPassword(request.password(), user.password())) {
-            return unauthorized("Kullanıcı adı veya şifre hatalı!");
+            return unauthorized("Kullanıcı adı veya şifre hatalı!", correlationId);
         }
 
         String token = jwtService.generateToken(user.username(), user.role(), user.memberId());
@@ -84,9 +87,10 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<?> currentUser(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader) {
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return unauthorized("Geçerli bir Bearer token gönderilmelidir!");
+            return unauthorized("Geçerli bir Bearer token gönderilmelidir!", correlationId);
         }
 
         try {
@@ -94,16 +98,17 @@ public class AuthController {
             JwtUser user = jwtService.parseAndValidate(token);
             return ResponseEntity.ok(user);
         } catch (InvalidTokenException ex) {
-            return unauthorized(ex.getMessage());
+            return unauthorized(ex.getMessage(), correlationId);
         }
     }
 
-    private ResponseEntity<Map<String, Object>> unauthorized(String message) {
+    private ResponseEntity<Map<String, Object>> unauthorized(String message, String correlationId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", HttpStatus.UNAUTHORIZED.value());
         body.put("error", HttpStatus.UNAUTHORIZED.getReasonPhrase());
         body.put("message", message);
         body.put("timestamp", LocalDateTime.now().toString());
+        body.put("correlationId", correlationId);
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 }

@@ -1,5 +1,7 @@
 package com.kutuphane.bookservice.exception;
 
+import com.kutuphane.bookservice.config.CorrelationIdFilter;
+import org.slf4j.MDC;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,7 +56,9 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> buildResponse(HttpStatus status, String message) {
-        ErrorResponse body = new ErrorResponse(status.value(), status.getReasonPhrase(), message, LocalDateTime.now());
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        ErrorResponse body = new ErrorResponse(
+                status.value(), status.getReasonPhrase(), message, LocalDateTime.now(), correlationId);
         return ResponseEntity.status(status).body(body);
     }
 }

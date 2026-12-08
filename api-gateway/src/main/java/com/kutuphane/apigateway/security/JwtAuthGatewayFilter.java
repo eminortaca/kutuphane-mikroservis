@@ -1,5 +1,6 @@
 package com.kutuphane.apigateway.security;
 
+import com.kutuphane.apigateway.config.CorrelationIdWebFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -214,17 +215,24 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
 
+        String correlationId = response.getHeaders().getFirst(CorrelationIdWebFilter.CORRELATION_ID_HEADER);
+        if (correlationId == null || correlationId.isBlank()) {
+            correlationId = exchange.getRequest().getHeaders().getFirst(CorrelationIdWebFilter.CORRELATION_ID_HEADER);
+        }
+
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", status.value());
         body.put("error", status.getReasonPhrase());
         body.put("message", message);
         body.put("timestamp", LocalDateTime.now().toString());
+        body.put("correlationId", correlationId);
 
         byte[] bytes;
         try {
             bytes = objectMapper.writeValueAsBytes(body);
         } catch (Exception ex) {
-            bytes = ("{\"status\":" + status.value() + ",\"message\":\"" + message + "\"}")
+            String correlationJson = correlationId == null ? "null" : "\"" + correlationId + "\"";
+            bytes = ("{\"status\":" + status.value() + ",\"message\":\"" + message + "\",\"correlationId\":" + correlationJson + "}")
                     .getBytes(StandardCharsets.UTF_8);
         }
 

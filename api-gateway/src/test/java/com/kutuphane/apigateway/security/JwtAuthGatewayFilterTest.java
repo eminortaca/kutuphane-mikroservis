@@ -1,5 +1,6 @@
 package com.kutuphane.apigateway.security;
 
+import com.kutuphane.apigateway.config.CorrelationIdWebFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpHeaders;
@@ -8,6 +9,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -287,6 +289,34 @@ class JwtAuthGatewayFilterTest {
 
         assertNotNull(forwarded.get());
         assertNull(exchange.getResponse().getStatusCode());
+    }
+
+    @Test
+    void errorResponse_shouldIncludeCorrelationIdFromResponseOrRequestHeader() throws Exception {
+        MockServerWebExchange unauthorizedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/books")
+                        .header(CorrelationIdWebFilter.CORRELATION_ID_HEADER, "cid-req-401")
+                        .build());
+        filter.filter(unauthorizedExchange, passThroughChain(new AtomicReference<>())).block();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, unauthorizedExchange.getResponse().getStatusCode());
+        String unauthorizedBody = unauthorizedExchange.getResponse().getBodyAsString().block();
+        JsonNode unauthorizedJson = objectMapper.readTree(unauthorizedBody);
+        assertEquals("cid-req-401", unauthorizedJson.get("correlationId").asString());
+
+        String memberToken = jwtService.generateToken("member1", "MEMBER", 1L);
+        MockServerWebExchange forbiddenExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/books")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)
+                        .header(CorrelationIdWebFilter.CORRELATION_ID_HEADER, "cid-req-ignored")
+                        .build());
+        forbiddenExchange.getResponse().getHeaders().set(CorrelationIdWebFilter.CORRELATION_ID_HEADER, "cid-resp-403");
+        filter.filter(forbiddenExchange, passThroughChain(new AtomicReference<>())).block();
+
+        assertEquals(HttpStatus.FORBIDDEN, forbiddenExchange.getResponse().getStatusCode());
+        String forbiddenBody = forbiddenExchange.getResponse().getBodyAsString().block();
+        JsonNode forbiddenJson = objectMapper.readTree(forbiddenBody);
+        assertEquals("cid-resp-403", forbiddenJson.get("correlationId").asString());
     }
 
     private GatewayFilterChain passThroughChain(AtomicReference<ServerWebExchange> captured) {

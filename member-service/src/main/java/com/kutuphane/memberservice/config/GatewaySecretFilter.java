@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -72,9 +73,36 @@ public class GatewaySecretFilter extends OncePerRequestFilter {
     private void writeForbidden(HttpServletResponse response) throws IOException {
         response.setStatus(HttpStatus.FORBIDDEN.value());
         response.setContentType("application/json;charset=UTF-8");
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        String correlationIdJson = correlationId == null ? "null" : "\"" + escapeJson(correlationId) + "\"";
         String body = "{\"status\":403,\"error\":\"Forbidden\","
                 + "\"message\":\"Doğrudan servis erişimi yasaktır; istekler API Gateway üzerinden yapılmalıdır!\","
-                + "\"timestamp\":\"" + LocalDateTime.now() + "\"}";
+                + "\"timestamp\":\"" + LocalDateTime.now() + "\","
+                + "\"correlationId\":" + correlationIdJson + "}";
         response.getWriter().write(body);
+    }
+
+    private String escapeJson(String value) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
     }
 }

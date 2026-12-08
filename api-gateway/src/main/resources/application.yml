@@ -15,6 +15,7 @@ spring:
           # adresini (makine-adi:8081) degil, Gateway adresini (localhost:8080) gosterir.
           default-filters:
             - PreserveHostHeader
+            - DedupeResponseHeader=X-Correlation-Id RETAIN_FIRST
           routes:
             # GUVENLIK NOTU: Servisler arasi uc noktalar (/internal/**) icin bilerek ROTA YOK.
             # Ornegin book-service'teki /internal/books/{id}/decrease-stock disaridan 8080 uzerinden

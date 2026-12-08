@@ -1,5 +1,7 @@
 package com.kutuphane.notificationservice.exception;
 
+import com.kutuphane.notificationservice.config.CorrelationIdFilter;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -26,11 +28,13 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> buildResponse(HttpStatus status, String message) {
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         ErrorResponse body = new ErrorResponse(
                 status.value(),
                 status.getReasonPhrase(),
                 message,
-                LocalDateTime.now()
+                LocalDateTime.now(),
+                correlationId
         );
         return ResponseEntity.status(status).body(body);
     }

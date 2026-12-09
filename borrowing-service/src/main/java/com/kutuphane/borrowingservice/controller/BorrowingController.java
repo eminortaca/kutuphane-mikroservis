@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -69,14 +70,19 @@ public class BorrowingController {
         return BorrowingResponse.from(borrowingService.payLateFee(id, authRole));
     }
 
-    // 4. Ödünç kayıtlarını listele / filtrele (?status=&memberId=)
+    // 4. Ödünç kayıtlarını listele / filtrele / sayfala (?status=&memberId=&page=&size=)
     @GetMapping
-    public List<BorrowingResponse> getAllBorrowings(
+    public ResponseEntity<List<BorrowingResponse>> getAllBorrowings(
             @RequestParam(required = false) BorrowingStatus status,
-            @RequestParam(required = false) Long memberId) {
-        return borrowingService.getAllBorrowings(status, memberId).stream()
-                .map(BorrowingResponse::from)
-                .toList();
+            @RequestParam(required = false) Long memberId,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "20") int size) {
+        Page<BorrowingResponse> result = borrowingService.getAllBorrowings(status, memberId, page, size)
+                .map(BorrowingResponse::from);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(result.getTotalElements()))
+                .header("X-Total-Pages", String.valueOf(result.getTotalPages()))
+                .body(result.getContent());
     }
 
     // 5. ID'ye göre ödünç kaydı getir

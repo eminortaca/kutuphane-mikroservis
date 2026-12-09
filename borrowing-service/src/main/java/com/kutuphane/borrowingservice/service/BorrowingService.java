@@ -20,6 +20,9 @@ import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -238,6 +241,16 @@ public class BorrowingService {
     // Ödünç kayıtlarını opsiyonel status ve memberId filtreleriyle listele (GET yan etkisi olmadan)
     public List<Borrowing> getAllBorrowings(BorrowingStatus status, Long memberId) {
         return borrowingRepository.findWithFilters(status, memberId);
+    }
+
+    // Ödünç kayıtlarını opsiyonel status ve memberId filtreleriyle sayfalı getir (GET yan etkisi olmadan)
+    public Page<Borrowing> getAllBorrowings(BorrowingStatus status, Long memberId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        return borrowingRepository.findWithFilters(
+                status,
+                memberId,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id")));
     }
 
     // ID'ye göre ödünç kaydı getir (yoksa 404, GET yan etkisi olmadan)

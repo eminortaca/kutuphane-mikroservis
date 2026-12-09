@@ -11,11 +11,16 @@ import com.kutuphane.memberservice.exception.MemberNotFoundException;
 import com.kutuphane.memberservice.repository.MemberRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -107,5 +112,19 @@ class MemberServiceTest {
 
         assertThrows(MemberInUseException.class, () -> memberService.deleteMember(1L));
         verify(memberRepository, never()).delete(any());
+    }
+
+    @Test
+    void getAllMembers_shouldClampPageAndSize() {
+        when(memberRepository.findAll(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        Page<Member> result = memberService.getAllMembers(-1, 500);
+
+        assertNotNull(result);
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(memberRepository).findAll(captor.capture());
+        assertEquals(0, captor.getValue().getPageNumber());
+        assertEquals(100, captor.getValue().getPageSize());
     }
 }

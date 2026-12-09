@@ -18,9 +18,13 @@ import com.kutuphane.borrowingservice.repository.BorrowingRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -423,5 +427,20 @@ class BorrowingServiceTest {
 
         verify(borrowingRepository, never()).findByStatusIn(anyCollection());
         verify(borrowingRepository, never()).saveAll(anyCollection());
+    }
+
+    @Test
+    void getAllBorrowingsPaged_shouldClampPageAndSizeAndNotWrite() {
+        when(borrowingRepository.findWithFilters(eq(BorrowingStatus.BORROWED), eq(1L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        Page<Borrowing> result = borrowingService.getAllBorrowings(BorrowingStatus.BORROWED, 1L, -2, 250);
+
+        assertNotNull(result);
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(borrowingRepository).findWithFilters(eq(BorrowingStatus.BORROWED), eq(1L), captor.capture());
+        assertEquals(0, captor.getValue().getPageNumber());
+        assertEquals(100, captor.getValue().getPageSize());
+        verify(borrowingRepository, never()).findByStatusIn(anyCollection());
     }
 }

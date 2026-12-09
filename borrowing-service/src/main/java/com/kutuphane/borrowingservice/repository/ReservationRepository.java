@@ -2,6 +2,8 @@ package com.kutuphane.borrowingservice.repository;
 
 import com.kutuphane.borrowingservice.entity.Reservation;
 import com.kutuphane.borrowingservice.entity.ReservationStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -38,4 +40,16 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
             @Param("status") ReservationStatus status,
             @Param("memberId") Long memberId,
             @Param("bookId") Long bookId);
+
+    @Query("""
+            SELECT r FROM Reservation r
+            WHERE (:status IS NULL OR r.status = :status)
+              AND (:memberId IS NULL OR r.memberId = :memberId)
+              AND (:bookId IS NULL OR r.bookId = :bookId)
+            """)
+    Page<Reservation> findWithFilters(
+            @Param("status") ReservationStatus status,
+            @Param("memberId") Long memberId,
+            @Param("bookId") Long bookId,
+            Pageable pageable);
 }

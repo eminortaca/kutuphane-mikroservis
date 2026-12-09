@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Edit3, Plus, ShieldAlert, ShieldCheck, Trash2, UserCheck, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit3, Plus, ShieldAlert, ShieldCheck, Trash2, UserCheck, Users, X } from 'lucide-react';
 import { api } from '../api/client';
 
 const EMPTY_MEMBER = {
@@ -13,6 +13,9 @@ export default function MembersTab({ auth, notify, onDataChanged }) {
   const [members, setMembers] = useState([]);
   const [myProfile, setMyProfile] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_MEMBER);
   const [submitting, setSubmitting] = useState(false);
@@ -24,8 +27,10 @@ export default function MembersTab({ auth, notify, onDataChanged }) {
     setLoading(true);
     try {
       if (isStaff) {
-        const res = await api.getMembers();
-        setMembers(res.data || []);
+        const res = await api.getMembers({ page, size: 10 });
+        setMembers(res.items || []);
+        setTotalCount(res.totalCount);
+        setTotalPages(res.totalPages);
       } else if (auth.memberId) {
         const res = await api.getMemberById(auth.memberId);
         setMyProfile(res.data);
@@ -35,7 +40,7 @@ export default function MembersTab({ auth, notify, onDataChanged }) {
     } finally {
       setLoading(false);
     }
-  }, [auth, isStaff, notify]);
+  }, [auth, isStaff, notify, page]);
 
   useEffect(() => {
     loadData();
@@ -168,7 +173,7 @@ export default function MembersTab({ auth, notify, onDataChanged }) {
             <h3>
               <Users size={17} /> Üye Yönetimi
             </h3>
-            <p>Toplam {members.length} üye • Üyelik durumu ACTIVE / SUSPENDED olarak değiştirilebilir</p>
+            <p>Toplam {totalCount} üye • Üyelik durumu ACTIVE / SUSPENDED olarak değiştirilebilir</p>
           </div>
           <button
             className="btn btn-primary"
@@ -261,6 +266,28 @@ export default function MembersTab({ auth, notify, onDataChanged }) {
               </tbody>
             </table>
           )}
+        </div>
+
+        <div className="pagination">
+          <span>
+            Sayfa {page + 1} / {totalPages} ({totalCount} kayıt)
+          </span>
+          <div className="toolbar">
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={page <= 0}
+              onClick={() => setPage((p) => p - 1)}
+            >
+              <ChevronLeft size={15} /> Önceki
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={page + 1 >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Sonraki <ChevronRight size={15} />
+            </button>
+          </div>
         </div>
       </div>
 

@@ -94,16 +94,18 @@ export default function App() {
         const isStaff = auth.role === 'ADMIN' || auth.role === 'LIBRARIAN';
         const borrowRes = await api.getBorrowings({
           memberId: isStaff ? '' : auth.memberId,
+          page: 0,
+          size: 100,
         });
-        const list = borrowRes.data || [];
+        const list = borrowRes.items || [];
         activeBorrowings = list.filter((b) => b.status === 'BORROWED' || b.status === 'OVERDUE').length;
         overdueBorrowings = list.filter((b) => b.status === 'OVERDUE').length;
 
         if (isStaff) {
-          const memberRes = await api.getMembers();
-          const mList = memberRes.data || [];
+          const memberRes = await api.getMembers({ page: 0, size: 100 });
+          const mList = memberRes.items || [];
           setMembers(mList);
-          totalMembers = mList.length;
+          totalMembers = memberRes.totalCount;
           activeMembers = mList.filter((m) => m.status === 'ACTIVE').length;
         } else {
           setMembers([]);
@@ -113,8 +115,10 @@ export default function App() {
           const notifRes = await api.getNotifications({
             memberId: isStaff ? '' : auth.memberId,
             unreadOnly: true,
+            page: 0,
+            size: 1,
           });
-          setUnreadNotifications((notifRes.data || []).length);
+          setUnreadNotifications(notifRes.totalCount);
         } catch {
           setUnreadNotifications(0);
         }

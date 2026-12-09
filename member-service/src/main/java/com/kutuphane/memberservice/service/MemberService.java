@@ -10,6 +10,9 @@ import com.kutuphane.memberservice.exception.MemberInUseException;
 import com.kutuphane.memberservice.exception.MemberNotFoundException;
 import com.kutuphane.memberservice.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -42,6 +45,14 @@ public class MemberService {
     // 2. Tüm üyeleri listele
     public List<Member> getAllMembers() {
         return memberRepository.findAll();
+    }
+
+    // 2.5 Tüm üyeleri sayfalı getir
+    public Page<Member> getAllMembers(int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        return memberRepository.findAll(
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "id")));
     }
 
     // 3. ID'ye göre üye getir (yoksa 404)

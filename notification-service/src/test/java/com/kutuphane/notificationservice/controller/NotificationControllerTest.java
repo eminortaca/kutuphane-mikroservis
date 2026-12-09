@@ -8,6 +8,8 @@ import com.kutuphane.notificationservice.service.NotificationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -31,15 +33,18 @@ class NotificationControllerTest {
     private NotificationService notificationService;
 
     @Test
-    void getNotifications_shouldReturnList() throws Exception {
+    void getNotifications_shouldReturnListWithPaginationHeaders() throws Exception {
         Notification item = new Notification(1L, 1L, "Ahmet Yılmaz", 10L, "1984",
                 NotificationType.BOOK_BORROWED, "Ödünç alındı", false, LocalDateTime.now(), "cid-1");
-        when(notificationService.getNotifications(1L, false)).thenReturn(List.of(item));
+        when(notificationService.getNotifications(1L, false, 0, 20))
+                .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/notifications")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET)
                         .param("memberId", "1"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(header().string("X-Total-Pages", "1"))
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].type").value("BOOK_BORROWED"))
                 .andExpect(jsonPath("$[0].read").value(false));

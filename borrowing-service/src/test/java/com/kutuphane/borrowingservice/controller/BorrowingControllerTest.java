@@ -11,14 +11,18 @@ import com.kutuphane.borrowingservice.service.BorrowingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.hamcrest.Matchers.endsWith;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -168,5 +172,24 @@ class BorrowingControllerTest {
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.lateFee").value(30.0))
                 .andExpect(jsonPath("$.lateFeePaid").value(true));
+    }
+
+    @Test
+    void getAllBorrowings_shouldReturn200AndPaginationHeaders() throws Exception {
+        Borrowing item = new Borrowing(1L, 10L, "Suç ve Ceza", 1L, "Ahmet Yılmaz",
+                LocalDate.now(), LocalDate.now().plusDays(14), null, 0, 0.0, BorrowingStatus.BORROWED);
+        when(borrowingService.getAllBorrowings(null, 1L, 0, 10))
+                .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get("/api/borrowings")
+                        .param("memberId", "1")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Total-Count", "1"))
+                .andExpect(header().string("X-Total-Pages", "1"))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].bookTitle").value("Suç ve Ceza"));
     }
 }

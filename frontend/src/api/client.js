@@ -87,6 +87,17 @@ async function request(path, options = {}) {
   };
 }
 
+function toPagedResult(res) {
+  const items = res.data || [];
+  return {
+    items,
+    data: items,
+    totalCount: Number(res.headers.get('X-Total-Count') ?? items.length),
+    totalPages: Math.max(1, Number(res.headers.get('X-Total-Pages') ?? 1)),
+    correlationId: res.correlationId,
+  };
+}
+
 export const api = {
   // Auth
   login: (username, password) =>
@@ -132,7 +143,13 @@ export const api = {
     }),
 
   // Members
-  getMembers: () => request('/api/members'),
+  getMembers: async ({ page = 0, size = 20 } = {}) => {
+    const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('size', String(size));
+    const res = await request(`/api/members?${params.toString()}`);
+    return toPagedResult(res);
+  },
 
   getMemberById: (id) => request(`/api/members/${id}`),
 
@@ -159,14 +176,16 @@ export const api = {
     }),
 
   // Borrowings
-  getBorrowings: ({ status = '', memberId = '' } = {}) => {
+  getBorrowings: async ({ status = '', memberId = '', page = 0, size = 20 } = {}) => {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     if (memberId !== '' && memberId !== null && memberId !== undefined) {
       params.set('memberId', String(memberId));
     }
-    const qs = params.toString();
-    return request(`/api/borrowings${qs ? `?${qs}` : ''}`);
+    params.set('page', String(page));
+    params.set('size', String(size));
+    const res = await request(`/api/borrowings?${params.toString()}`);
+    return toPagedResult(res);
   },
 
   borrowBook: ({ bookId, memberId, durationDays }) => {
@@ -195,14 +214,16 @@ export const api = {
     }),
 
   // Notifications
-  getNotifications: ({ memberId = '', unreadOnly = false } = {}) => {
+  getNotifications: async ({ memberId = '', unreadOnly = false, page = 0, size = 20 } = {}) => {
     const params = new URLSearchParams();
     if (memberId !== '' && memberId !== null && memberId !== undefined) {
       params.set('memberId', String(memberId));
     }
     if (unreadOnly) params.set('unreadOnly', 'true');
-    const qs = params.toString();
-    return request(`/api/notifications${qs ? `?${qs}` : ''}`);
+    params.set('page', String(page));
+    params.set('size', String(size));
+    const res = await request(`/api/notifications?${params.toString()}`);
+    return toPagedResult(res);
   },
 
   markNotificationRead: (id) =>
@@ -211,7 +232,7 @@ export const api = {
     }),
 
   // Reservations
-  getReservations: ({ status = '', memberId = '', bookId = '' } = {}) => {
+  getReservations: async ({ status = '', memberId = '', bookId = '', page = 0, size = 20 } = {}) => {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     if (memberId !== '' && memberId !== null && memberId !== undefined) {
@@ -220,8 +241,10 @@ export const api = {
     if (bookId !== '' && bookId !== null && bookId !== undefined) {
       params.set('bookId', String(bookId));
     }
-    const qs = params.toString();
-    return request(`/api/reservations${qs ? `?${qs}` : ''}`);
+    params.set('page', String(page));
+    params.set('size', String(size));
+    const res = await request(`/api/reservations?${params.toString()}`);
+    return toPagedResult(res);
   },
 
   createReservation: ({ bookId, memberId }) => {

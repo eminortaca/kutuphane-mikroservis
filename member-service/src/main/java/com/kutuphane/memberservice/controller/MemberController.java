@@ -6,6 +6,7 @@ import com.kutuphane.memberservice.entity.MemberStatus;
 import com.kutuphane.memberservice.service.MemberService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -31,12 +32,17 @@ public class MemberController {
         return ResponseEntity.created(location).body(created);
     }
 
-    // 2. Tüm üyeleri listele
+    // 2. Tüm üyeleri sayfalı listele (X-Total-Count ve X-Total-Pages başlıklarıyla)
     @GetMapping
-    public List<MemberResponse> getAllMembers() {
-        return memberService.getAllMembers().stream()
-                .map(MemberResponse::from)
-                .toList();
+    public ResponseEntity<List<MemberResponse>> getAllMembers(
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "20") int size) {
+        Page<MemberResponse> result = memberService.getAllMembers(page, size)
+                .map(MemberResponse::from);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(result.getTotalElements()))
+                .header("X-Total-Pages", String.valueOf(result.getTotalPages()))
+                .body(result.getContent());
     }
 
     // 3. ID'ye göre üye getir

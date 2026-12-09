@@ -18,6 +18,9 @@ import com.kutuphane.borrowingservice.repository.ReservationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -138,6 +141,17 @@ public class ReservationService {
     // 4. Rezervasyonları filtreleyerek listele
     public List<Reservation> getReservations(ReservationStatus status, Long memberId, Long bookId) {
         return reservationRepository.findWithFilters(status, memberId, bookId);
+    }
+
+    // 4.5 Rezervasyonları filtreleyerek sayfalı getir
+    public Page<Reservation> getReservations(ReservationStatus status, Long memberId, Long bookId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        return reservationRepository.findWithFilters(
+                status,
+                memberId,
+                bookId,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt")));
     }
 
     // 5. Rezervasyonu iptal et

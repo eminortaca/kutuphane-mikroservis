@@ -9,6 +9,9 @@ import com.kutuphane.notificationservice.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -78,6 +81,23 @@ public class NotificationService {
             return notificationRepository.findByReadFalseOrderByCreatedAtDesc();
         }
         return notificationRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    public Page<Notification> getNotifications(Long memberId, boolean unreadOnly, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+
+        if (memberId != null && unreadOnly) {
+            return notificationRepository.findByMemberIdAndReadFalseOrderByCreatedAtDesc(memberId, pageable);
+        }
+        if (memberId != null) {
+            return notificationRepository.findByMemberIdOrderByCreatedAtDesc(memberId, pageable);
+        }
+        if (unreadOnly) {
+            return notificationRepository.findByReadFalseOrderByCreatedAtDesc(pageable);
+        }
+        return notificationRepository.findAllByOrderByCreatedAtDesc(pageable);
     }
 
     public Notification markAsRead(Long id) {

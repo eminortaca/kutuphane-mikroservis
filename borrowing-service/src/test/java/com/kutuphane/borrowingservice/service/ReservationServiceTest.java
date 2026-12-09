@@ -16,9 +16,13 @@ import com.kutuphane.borrowingservice.repository.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -177,5 +181,19 @@ class ReservationServiceTest {
         assertNotNull(nextWaiting.getExpiresAt());
         verify(outboxEventService).enqueueBookAvailable(nextWaiting);
         verify(outboxRelay).tryRelayNow(77L);
+    }
+
+    @Test
+    void getReservationsPaged_shouldClampPageAndSize() {
+        when(reservationRepository.findWithFilters(isNull(), eq(1L), isNull(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        Page<Reservation> result = reservationService.getReservations(null, 1L, null, -1, 500);
+
+        assertNotNull(result);
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(reservationRepository).findWithFilters(isNull(), eq(1L), isNull(), captor.capture());
+        assertEquals(0, captor.getValue().getPageNumber());
+        assertEquals(100, captor.getValue().getPageSize());
     }
 }

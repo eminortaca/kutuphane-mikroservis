@@ -2,6 +2,8 @@ package com.kutuphane.borrowingservice.repository;
 
 import com.kutuphane.borrowingservice.entity.Borrowing;
 import com.kutuphane.borrowingservice.entity.BorrowingStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -42,4 +44,14 @@ public interface BorrowingRepository extends JpaRepository<Borrowing, Long> {
     List<Borrowing> findWithFilters(
             @Param("status") BorrowingStatus status,
             @Param("memberId") Long memberId);
+
+    @Query("""
+            SELECT b FROM Borrowing b
+            WHERE (:status IS NULL OR b.status = :status)
+              AND (:memberId IS NULL OR b.memberId = :memberId)
+            """)
+    Page<Borrowing> findWithFilters(
+            @Param("status") BorrowingStatus status,
+            @Param("memberId") Long memberId,
+            Pageable pageable);
 }

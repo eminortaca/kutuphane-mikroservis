@@ -8,13 +8,18 @@ import com.kutuphane.notificationservice.exception.NotificationNotFoundException
 import com.kutuphane.notificationservice.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,5 +170,19 @@ class NotificationServiceTest {
 
         assertThrows(NotificationNotFoundException.class,
                 () -> notificationService.markAsRead(99L, "ADMIN", null));
+    }
+
+    @Test
+    void getNotificationsPaged_shouldClampPageAndSize() {
+        when(notificationRepository.findByMemberIdAndReadFalseOrderByCreatedAtDesc(eq(1L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        Page<Notification> result = notificationService.getNotifications(1L, true, -3, 300);
+
+        assertNotNull(result);
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(notificationRepository).findByMemberIdAndReadFalseOrderByCreatedAtDesc(eq(1L), captor.capture());
+        assertEquals(0, captor.getValue().getPageNumber());
+        assertEquals(100, captor.getValue().getPageSize());
     }
 }

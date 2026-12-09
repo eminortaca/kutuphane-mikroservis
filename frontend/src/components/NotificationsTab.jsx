@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Check, RefreshCw } from 'lucide-react';
+import { Bell, Check, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { api } from '../api/client';
 
 const TYPE_META = {
@@ -13,6 +13,9 @@ export default function NotificationsTab({ auth, notify, onDataChanged }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [busyId, setBusyId] = useState(null);
 
   const isStaff = auth && (auth.role === 'ADMIN' || auth.role === 'LIBRARIAN');
@@ -24,14 +27,18 @@ export default function NotificationsTab({ auth, notify, onDataChanged }) {
       const res = await api.getNotifications({
         memberId: isStaff ? '' : auth.memberId,
         unreadOnly,
+        page,
+        size: 10,
       });
-      setItems(res.data || []);
+      setItems(res.items || []);
+      setTotalCount(res.totalCount);
+      setTotalPages(res.totalPages);
     } catch (err) {
       notify(err.message, 'error', err.correlationId);
     } finally {
       setLoading(false);
     }
-  }, [auth, isStaff, notify, unreadOnly]);
+  }, [auth, isStaff, notify, page, unreadOnly]);
 
   useEffect(() => {
     loadNotifications();
@@ -81,7 +88,10 @@ export default function NotificationsTab({ auth, notify, onDataChanged }) {
           <select
             className="select"
             value={unreadOnly ? 'unread' : 'all'}
-            onChange={(e) => setUnreadOnly(e.target.value === 'unread')}
+            onChange={(e) => {
+              setPage(0);
+              setUnreadOnly(e.target.value === 'unread');
+            }}
           >
             <option value="all">Tüm Bildirimler</option>
             <option value="unread">Sadece Okunmamışlar</option>
@@ -166,6 +176,28 @@ export default function NotificationsTab({ auth, notify, onDataChanged }) {
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="pagination">
+        <span>
+          Sayfa {page + 1} / {totalPages} ({totalCount} kayıt)
+        </span>
+        <div className="toolbar">
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={page <= 0}
+            onClick={() => setPage((p) => p - 1)}
+          >
+            <ChevronLeft size={15} /> Önceki
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={page + 1 >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Sonraki <ChevronRight size={15} />
+          </button>
+        </div>
       </div>
     </div>
   );

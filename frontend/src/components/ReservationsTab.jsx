@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Clock, RefreshCw, XCircle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, RefreshCw, XCircle } from 'lucide-react';
 import { api } from '../api/client';
 
 const STATUS_META = {
@@ -15,6 +15,9 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
   const [memberFilter, setMemberFilter] = useState('');
+  const [page, setPage] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [busyId, setBusyId] = useState(null);
 
   const isStaff = auth && (auth.role === 'ADMIN' || auth.role === 'LIBRARIAN');
@@ -26,14 +29,18 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
       const res = await api.getReservations({
         status: statusFilter,
         memberId: isStaff ? memberFilter : auth.memberId,
+        page,
+        size: 10,
       });
-      setItems(res.data || []);
+      setItems(res.items || []);
+      setTotalCount(res.totalCount);
+      setTotalPages(res.totalPages);
     } catch (err) {
       notify(err.message, 'error', err.correlationId);
     } finally {
       setLoading(false);
     }
-  }, [auth, isStaff, memberFilter, notify, statusFilter]);
+  }, [auth, isStaff, memberFilter, notify, page, statusFilter]);
 
   useEffect(() => {
     loadReservations();
@@ -82,7 +89,10 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
           <select
             className="select"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setPage(0);
+              setStatusFilter(e.target.value);
+            }}
           >
             <option value="">Tüm Durumlar</option>
             <option value="WAITING">Sırada Bekliyor (WAITING)</option>
@@ -96,7 +106,10 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
             <select
               className="select"
               value={memberFilter}
-              onChange={(e) => setMemberFilter(e.target.value)}
+              onChange={(e) => {
+                setPage(0);
+                setMemberFilter(e.target.value);
+              }}
             >
               <option value="">Tüm Üyeler</option>
               {members.map((m) => (
@@ -190,6 +203,28 @@ export default function ReservationsTab({ auth, members, notify, onDataChanged }
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="pagination">
+        <span>
+          Sayfa {page + 1} / {totalPages} ({totalCount} kayıt)
+        </span>
+        <div className="toolbar">
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={page <= 0}
+            onClick={() => setPage((p) => p - 1)}
+          >
+            <ChevronLeft size={15} /> Önceki
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={page + 1 >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Sonraki <ChevronRight size={15} />
+          </button>
+        </div>
       </div>
     </div>
   );

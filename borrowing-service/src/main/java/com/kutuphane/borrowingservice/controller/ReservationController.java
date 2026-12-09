@@ -6,6 +6,7 @@ import com.kutuphane.borrowingservice.service.ReservationService;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -36,15 +37,20 @@ public class ReservationController {
         return ResponseEntity.created(location).body(created);
     }
 
-    // 2. Rezervasyonları listele / filtrele
+    // 2. Rezervasyonları listele / filtrele / sayfala
     @GetMapping
-    public List<ReservationResponse> getReservations(
+    public ResponseEntity<List<ReservationResponse>> getReservations(
             @RequestParam(required = false) ReservationStatus status,
             @RequestParam(required = false) Long memberId,
-            @RequestParam(required = false) Long bookId) {
-        return reservationService.getReservations(status, memberId, bookId).stream()
-                .map(ReservationResponse::from)
-                .toList();
+            @RequestParam(required = false) Long bookId,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "20") int size) {
+        Page<ReservationResponse> result = reservationService.getReservations(status, memberId, bookId, page, size)
+                .map(ReservationResponse::from);
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(result.getTotalElements()))
+                .header("X-Total-Pages", String.valueOf(result.getTotalPages()))
+                .body(result.getContent());
     }
 
     // 3. Rezervasyonu iptal et

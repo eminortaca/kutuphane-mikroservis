@@ -5,3 +5,6 @@ databaseChangeLog:
   - include:
       file: changes/002-add-members-indexes.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/003-create-users-table.yaml
+      relativeToChangelogFile: true

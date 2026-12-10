@@ -74,10 +74,11 @@ security:
   jwt:
     secret: ${JWT_SECRET}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
+    refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
   gateway:
     secret: ${GATEWAY_SECRET}
-  demo-users:
-    admin-password: ${DEMO_ADMIN_PASSWORD}
-    librarian-password: ${DEMO_LIBRARIAN_PASSWORD}
-    member1-password: ${DEMO_MEMBER1_PASSWORD}
-    member2-password: ${DEMO_MEMBER2_PASSWORD}
+  internal-secret: ${INTERNAL_API_SECRET}
+  rate-limit:
+    enabled: true
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
+    api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:120}

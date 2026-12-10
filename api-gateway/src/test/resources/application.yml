@@ -6,13 +6,12 @@ security:
   jwt:
     secret: test-jwt-secret-en-az-32-karakter-uzunlugunda
     expiration-seconds: 3600
+    refresh-expiration-seconds: 604800
   gateway:
     secret: test-gateway-secret
-  demo-users:
-    admin-password: test-admin-password
-    librarian-password: test-librarian-password
-    member1-password: test-member1-password
-    member2-password: test-member2-password
+  internal-secret: test-internal-secret
+  rate-limit:
+    enabled: false
 
 eureka:
   client:

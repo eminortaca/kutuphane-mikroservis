@@ -29,6 +29,24 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    // Kullanıcı adı zaten kayıtlı -> 409
+    @ExceptionHandler(DuplicateUsernameException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateUsername(DuplicateUsernameException ex) {
+        return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    // Kullanıcı adı veya şifre hatalı -> 401
+    @ExceptionHandler(InvalidCredentialsException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidCredentials(InvalidCredentialsException ex) {
+        return buildResponse(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    // İç servis gizli anahtarı eksik/hatalı -> 403
+    @ExceptionHandler(InternalAccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleInternalAccessDenied(InternalAccessDeniedException ex) {
+        return buildResponse(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
     // Üyenin aktif ödüncü veya ödenmemiş cezası varsa silinemez -> 409
     @ExceptionHandler(MemberInUseException.class)
     public ResponseEntity<ErrorResponse> handleMemberInUse(MemberInUseException ex) {

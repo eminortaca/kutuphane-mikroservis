@@ -29,6 +29,7 @@ class MemberServiceApplicationTests {
 
         assertEquals("EXECUTED", executed.get("001-create-members-table"));
         assertEquals("EXECUTED", executed.get("002-add-members-status-index"));
+        assertEquals("EXECUTED", executed.get("003-create-users-table"));
     }
 
 }

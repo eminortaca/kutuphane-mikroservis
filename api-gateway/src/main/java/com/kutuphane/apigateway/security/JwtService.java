@@ -1,5 +1,6 @@
 package com.kutuphane.apigateway.security;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -20,17 +21,26 @@ import java.util.Map;
 public class JwtService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
+    private static final long DEFAULT_REFRESH_EXPIRATION_SECONDS = 604800L;
 
     private final byte[] secretBytes;
     private final long expirationSeconds;
+    private final long refreshExpirationSeconds;
     private final ObjectMapper objectMapper;
 
+    public JwtService(String secret, long expirationSeconds, ObjectMapper objectMapper) {
+        this(secret, expirationSeconds, DEFAULT_REFRESH_EXPIRATION_SECONDS, objectMapper);
+    }
+
+    @Autowired
     public JwtService(
             @Value("${security.jwt.secret}") String secret,
             @Value("${security.jwt.expiration-seconds:3600}") long expirationSeconds,
+            @Value("${security.jwt.refresh-expiration-seconds:604800}") long refreshExpirationSeconds,
             ObjectMapper objectMapper) {
         this.secretBytes = secret.getBytes(StandardCharsets.UTF_8);
         this.expirationSeconds = expirationSeconds;
+        this.refreshExpirationSeconds = refreshExpirationSeconds;
         this.objectMapper = objectMapper;
     }
 
@@ -39,14 +49,23 @@ public class JwtService {
     }
 
     public String generateToken(String username, String role, Long memberId) {
+        return buildToken(username, role, memberId, expirationSeconds, "access");
+    }
+
+    public String generateRefreshToken(String username, String role, Long memberId) {
+        return buildToken(username, role, memberId, refreshExpirationSeconds, "refresh");
+    }
+
+    private String buildToken(String username, String role, Long memberId, long ttlSeconds, String tokenType) {
         long issuedAt = Instant.now().getEpochSecond();
-        long expiresAt = issuedAt + expirationSeconds;
+        long expiresAt = issuedAt + ttlSeconds;
 
         Map<String, Object> header = Map.of("alg", "HS256", "typ", "JWT");
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("sub", username);
         payload.put("role", role);
+        payload.put("type", tokenType);
         if (memberId != null) {
             payload.put("memberId", memberId);
         }
@@ -62,6 +81,14 @@ public class JwtService {
     }
 
     public JwtUser parseAndValidate(String token) {
+        return parseAndValidateInternal(token, false);
+    }
+
+    public JwtUser parseAndValidateRefreshToken(String token) {
+        return parseAndValidateInternal(token, true);
+    }
+
+    private JwtUser parseAndValidateInternal(String token, boolean expectRefresh) {
         if (token == null || token.isBlank()) {
             throw new InvalidTokenException("Token bulunamadı!");
         }
@@ -90,6 +117,15 @@ public class JwtService {
             claims = objectMapper.readValue(payloadBytes, new TypeReference<Map<String, Object>>() {});
         } catch (Exception ex) {
             throw new InvalidTokenException("Token içeriği okunamadı!");
+        }
+
+        Object typeObj = claims.get("type");
+        boolean isRefreshToken = "refresh".equals(typeObj);
+        if (expectRefresh && !isRefreshToken) {
+            throw new InvalidTokenException("Geçerli bir refresh token gönderilmelidir!");
+        }
+        if (!expectRefresh && isRefreshToken) {
+            throw new InvalidTokenException("Refresh token ile API isteği yapılamaz!");
         }
 
         Object expObj = claims.get("exp");

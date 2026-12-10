@@ -1,31 +1,34 @@
 package com.kutuphane.apigateway.security;
 
 import com.kutuphane.apigateway.config.CorrelationIdWebFilter;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Mono;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-// API Gateway üzerinde sade kimlik doğrulama uç noktaları (/api/auth/login, /api/auth/me)
+// API Gateway üzerinde kimlik doğrulama, kayıt ve refresh token uç noktaları
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
-    private record DemoUser(String username, String password, String role, Long memberId) {
+    public record LoginRequest(String username, String password) {
     }
 
-    public record LoginRequest(String username, String password) {
+    public record RegisterRequest(String username, String password, String name, String email, String phone) {
+    }
+
+    public record RefreshRequest(String refreshToken) {
     }
 
     public record LoginResponse(
             String token,
+            String refreshToken,
             String tokenType,
             long expiresIn,
             String username,
@@ -35,54 +38,65 @@ public class AuthController {
     }
 
     private final JwtService jwtService;
-    private final Map<String, DemoUser> demoUsers;
+    private final GatewayAuthClient authClient;
 
-    public AuthController(
-            JwtService jwtService,
-            @Value("${security.demo-users.admin-password}") String adminPassword,
-            @Value("${security.demo-users.librarian-password}") String librarianPassword,
-            @Value("${security.demo-users.member1-password}") String member1Password,
-            @Value("${security.demo-users.member2-password}") String member2Password) {
+    public AuthController(JwtService jwtService, GatewayAuthClient authClient) {
         this.jwtService = jwtService;
-        this.demoUsers = Map.of(
-                "admin", new DemoUser("admin", adminPassword, "ADMIN", null),
-                "librarian", new DemoUser("librarian", librarianPassword, "LIBRARIAN", null),
-                "member1", new DemoUser("member1", member1Password, "MEMBER", 1L),
-                "member2", new DemoUser("member2", member2Password, "MEMBER", 2L)
-        );
+        this.authClient = authClient;
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(
+    public Mono<ResponseEntity<?>> login(
             @RequestBody(required = false) LoginRequest request,
             @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
-        if (request == null || request.username() == null || request.password() == null) {
-            return unauthorized("Kullanıcı adı ve şifre zorunludur!", correlationId);
+        if (request == null || request.username() == null || request.username().isBlank()
+                || request.password() == null || request.password().isBlank()) {
+            return Mono.just(errorResponse(HttpStatus.UNAUTHORIZED, "Kullanıcı adı ve şifre zorunludur!", correlationId));
         }
 
-        DemoUser user = demoUsers.get(request.username().trim());
-        if (user == null || !matchesPassword(request.password(), user.password())) {
-            return unauthorized("Kullanıcı adı veya şifre hatalı!", correlationId);
-        }
-
-        String token = jwtService.generateToken(user.username(), user.role(), user.memberId());
-        return ResponseEntity.ok(new LoginResponse(
-                token,
-                "Bearer",
-                jwtService.getExpirationSeconds(),
-                user.username(),
-                user.role(),
-                user.memberId()
-        ));
+        return authClient.verifyCredentials(request.username().trim(), request.password(), correlationId)
+                .<ResponseEntity<?>>map(user -> ResponseEntity.ok(buildLoginResponse(user)))
+                .onErrorResume(GatewayAuthClient.AuthBackendException.class,
+                        ex -> Mono.just(errorResponse(ex.getStatus(), ex.getMessage(), correlationId)));
     }
 
-    private boolean matchesPassword(String incoming, String expected) {
-        if (incoming == null || expected == null || expected.isBlank()) {
-            return false;
+    @PostMapping("/register")
+    public Mono<ResponseEntity<?>> register(
+            @RequestBody(required = false) RegisterRequest request,
+            @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
+        if (request == null || isBlank(request.username()) || isBlank(request.password())
+                || isBlank(request.name()) || isBlank(request.email()) || isBlank(request.phone())) {
+            return Mono.just(errorResponse(HttpStatus.BAD_REQUEST, "Tüm kayıt alanları zorunludur!", correlationId));
         }
-        return MessageDigest.isEqual(
-                incoming.getBytes(StandardCharsets.UTF_8),
-                expected.getBytes(StandardCharsets.UTF_8));
+
+        GatewayAuthClient.RegisterPayload payload = new GatewayAuthClient.RegisterPayload(
+                request.username().trim(),
+                request.password(),
+                request.name().trim(),
+                request.email().trim(),
+                request.phone().trim()
+        );
+
+        return authClient.registerMember(payload, correlationId)
+                .<ResponseEntity<?>>map(user -> ResponseEntity.status(HttpStatus.CREATED).body(buildLoginResponse(user)))
+                .onErrorResume(GatewayAuthClient.AuthBackendException.class,
+                        ex -> Mono.just(errorResponse(ex.getStatus(), ex.getMessage(), correlationId)));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(
+            @RequestBody(required = false) RefreshRequest request,
+            @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
+        if (request == null || isBlank(request.refreshToken())) {
+            return errorResponse(HttpStatus.UNAUTHORIZED, "Refresh token zorunludur!", correlationId);
+        }
+
+        try {
+            JwtUser user = jwtService.parseAndValidateRefreshToken(request.refreshToken().trim());
+            return ResponseEntity.ok(buildLoginResponse(user));
+        } catch (InvalidTokenException ex) {
+            return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), correlationId);
+        }
     }
 
     @GetMapping("/me")
@@ -90,7 +104,7 @@ public class AuthController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
             @RequestHeader(value = CorrelationIdWebFilter.CORRELATION_ID_HEADER, required = false) String correlationId) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return unauthorized("Geçerli bir Bearer token gönderilmelidir!", correlationId);
+            return errorResponse(HttpStatus.UNAUTHORIZED, "Geçerli bir Bearer token gönderilmelidir!", correlationId);
         }
 
         try {
@@ -98,17 +112,38 @@ public class AuthController {
             JwtUser user = jwtService.parseAndValidate(token);
             return ResponseEntity.ok(user);
         } catch (InvalidTokenException ex) {
-            return unauthorized(ex.getMessage(), correlationId);
+            return errorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), correlationId);
         }
     }
 
-    private ResponseEntity<Map<String, Object>> unauthorized(String message, String correlationId) {
+    private LoginResponse buildLoginResponse(JwtUser user) {
+        String accessToken = jwtService.generateToken(user.username(), user.role(), user.memberId());
+        String refreshToken = jwtService.generateRefreshToken(user.username(), user.role(), user.memberId());
+        return new LoginResponse(
+                accessToken,
+                refreshToken,
+                "Bearer",
+                jwtService.getExpirationSeconds(),
+                user.username(),
+                user.role(),
+                user.memberId()
+        );
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private ResponseEntity<Map<String, Object>> errorResponse(
+            HttpStatusCode statusCode, String message, String correlationId) {
+        HttpStatus status = HttpStatus.resolve(statusCode.value());
+        String reason = status != null ? status.getReasonPhrase() : "Error";
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("status", HttpStatus.UNAUTHORIZED.value());
-        body.put("error", HttpStatus.UNAUTHORIZED.getReasonPhrase());
+        body.put("status", statusCode.value());
+        body.put("error", reason);
         body.put("message", message);
         body.put("timestamp", LocalDateTime.now().toString());
         body.put("correlationId", correlationId);
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        return ResponseEntity.status(statusCode).body(body);
     }
 }

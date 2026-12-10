@@ -67,6 +67,18 @@ async function request(path, options = {}) {
     data = await response.json();
   }
 
+  if (
+    response.status === 401 &&
+    !options._retried &&
+    !path.startsWith('/api/auth/') &&
+    auth?.refreshToken
+  ) {
+    const refreshed = await tryRefreshSession(auth.refreshToken);
+    if (refreshed) {
+      return request(path, { ...options, _retried: true });
+    }
+  }
+
   if (!response.ok) {
     let message = data?.message || `İstek başarısız oldu (HTTP ${response.status})`;
     if (data?.errors && typeof data.errors === 'object') {
@@ -87,6 +99,27 @@ async function request(path, options = {}) {
   };
 }
 
+async function tryRefreshSession(refreshToken) {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!res.ok) {
+      return false;
+    }
+    const nextAuth = await res.json();
+    saveAuth(nextAuth);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function toPagedResult(res) {
   const items = res.data || [];
   return {
@@ -104,6 +137,18 @@ export const api = {
     request('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
+    }),
+
+  register: (payload) =>
+    request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  refreshToken: (refreshToken) =>
+    request('/api/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
     }),
 
   me: () => request('/api/auth/me'),

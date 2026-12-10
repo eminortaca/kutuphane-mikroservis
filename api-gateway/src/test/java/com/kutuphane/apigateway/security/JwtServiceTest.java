@@ -43,4 +43,24 @@ class JwtServiceTest {
                 () -> expiredJwtService.parseAndValidate(expiredToken));
         assertTrue(ex.getMessage().contains("süresi dolmuş"));
     }
+
+    @Test
+    void generateRefreshToken_shouldValidateAsRefreshAndNotAccessToken() {
+        JwtService jwtService = new JwtService(SECRET, 3600, 604800, objectMapper);
+        String refreshToken = jwtService.generateRefreshToken("member1", "MEMBER", 1L);
+
+        JwtUser user = jwtService.parseAndValidateRefreshToken(refreshToken);
+        assertEquals("member1", user.username());
+        assertEquals("MEMBER", user.role());
+        assertEquals(1L, user.memberId());
+
+        assertThrows(InvalidTokenException.class, () -> jwtService.parseAndValidate(refreshToken));
+    }
+
+    @Test
+    void parseAndValidateRefreshToken_whenGivenAccessToken_shouldReject() {
+        JwtService jwtService = new JwtService(SECRET, 3600, 604800, objectMapper);
+        String accessToken = jwtService.generateToken("admin", "ADMIN", null);
+        assertThrows(InvalidTokenException.class, () -> jwtService.parseAndValidateRefreshToken(accessToken));
+    }
 }

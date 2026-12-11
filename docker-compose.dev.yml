@@ -1,8 +1,12 @@
-# Geliştirme ortamı için arka plan servislerinin H2 Console / Swagger UI / AMQP portlarını
-# yalnızca localhost (127.0.0.1) üzerinden açar.
+# Geliştirme ortamı için arka plan servislerinin, Eureka/RabbitMQ panellerinin ve DB/AMQP portlarının
+# yalnızca localhost (127.0.0.1) üzerinden açılmasını sağlar.
 # Kullanım: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 
 services:
+  discovery-server:
+    ports:
+      - "127.0.0.1:8761:8761"
+
   postgres:
     ports:
       - "127.0.0.1:5432:5432"
@@ -10,6 +14,7 @@ services:
   rabbitmq:
     ports:
       - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
   book-service:
     ports:

@@ -1,4 +1,6 @@
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY target/*.jar app.jar
+RUN addgroup -S app && adduser -S app -G app
+COPY --chown=app:app target/*.jar app.jar
+USER app
 ENTRYPOINT ["java", "-jar", "app.jar"]

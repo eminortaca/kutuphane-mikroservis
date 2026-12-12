@@ -12,6 +12,12 @@ security:
   internal-secret: test-internal-secret
   rate-limit:
     enabled: false
+    redis-enabled: false
+
+management:
+  health:
+    redis:
+      enabled: false
 
 eureka:
   client:

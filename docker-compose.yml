@@ -37,6 +37,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    container_name: kutuphane-redis
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   book-service:
     build: ./book-service
     container_name: book-service
@@ -46,6 +56,8 @@ services:
       - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
       - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
       - DEMO_ADMIN_PASSWORD=${DEMO_ADMIN_PASSWORD:?DEMO_ADMIN_PASSWORD .env dosyasinda tanimlanmalidir}
@@ -56,6 +68,8 @@ services:
       discovery-server:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   member-service:
@@ -137,8 +151,12 @@ services:
       - JWT_EXPIRATION_SECONDS=${JWT_EXPIRATION_SECONDS:-3600}
       - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
       - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
     depends_on:
       discovery-server:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   frontend:

@@ -1,10 +1,15 @@
 package com.kutuphane.apigateway.security;
 
 import com.kutuphane.apigateway.config.CorrelationIdWebFilter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -20,19 +25,44 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// API Gateway üzerinde IP bazlı hız sınırlaması (Rate Limiting) uygular.
-// Özellikle /api/auth/login ve /api/auth/register uçlarını brute-force denemelerine karşı korur.
+// API Gateway üzerinde IP bazlı dağıtık hız sınırlaması (Rate Limiting) uygular.
+// Öncelikli olarak Redis (atomik Lua scripti) kullanır; Redis erişilemezse bellek-içi sayaca düşer.
 @Component
 public class RateLimitWebFilter implements WebFilter, Ordered {
 
+    private static final Logger log = LoggerFactory.getLogger(RateLimitWebFilter.class);
     private static final long WINDOW_SECONDS = 60L;
+    private static final Duration REDIS_TIMEOUT = Duration.ofMillis(500);
+    private static final String REDIS_KEY_PREFIX = "kutuphane:ratelimit:";
+
+    private static final DefaultRedisScript<String> RATE_LIMIT_SCRIPT = createRateLimitScript();
+
+    private static DefaultRedisScript<String> createRateLimitScript() {
+        DefaultRedisScript<String> script = new DefaultRedisScript<>();
+        script.setScriptText("""
+                local current = redis.call('INCR', KEYS[1])
+                if current == 1 then
+                    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+                end
+                local ttl = redis.call('TTL', KEYS[1])
+                if ttl < 0 then
+                    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+                    ttl = tonumber(ARGV[1])
+                end
+                return tostring(current) .. ':' .. tostring(ttl)
+                """);
+        script.setResultType(String.class);
+        return script;
+    }
 
     private static final class WindowCounter {
         volatile long windowStartEpochSecond;
@@ -43,26 +73,53 @@ public class RateLimitWebFilter implements WebFilter, Ordered {
         }
     }
 
+    private record RateLimitDecision(boolean allowed, long retryAfterSeconds) {
+    }
+
     private final ObjectMapper objectMapper;
     private final int authPerMinute;
     private final int apiPerMinute;
+    private final boolean enabled;
+    private final ReactiveStringRedisTemplate redisTemplate;
+    private final boolean redisEnabled;
     private final ConcurrentHashMap<String, WindowCounter> buckets = new ConcurrentHashMap<>();
 
     public RateLimitWebFilter(ObjectMapper objectMapper, int authPerMinute, int apiPerMinute) {
         this.objectMapper = objectMapper;
         this.authPerMinute = authPerMinute;
         this.apiPerMinute = apiPerMinute;
+        this.enabled = true;
+        this.redisTemplate = null;
+        this.redisEnabled = false;
+    }
+
+    public RateLimitWebFilter(
+            ObjectMapper objectMapper,
+            int authPerMinute,
+            int apiPerMinute,
+            ReactiveStringRedisTemplate redisTemplate) {
+        this.objectMapper = objectMapper;
+        this.authPerMinute = authPerMinute;
+        this.apiPerMinute = apiPerMinute;
+        this.enabled = true;
+        this.redisTemplate = redisTemplate;
+        this.redisEnabled = redisTemplate != null;
     }
 
     @Autowired
     public RateLimitWebFilter(
             ObjectMapper objectMapper,
+            ObjectProvider<ReactiveStringRedisTemplate> redisTemplateProvider,
             @Value("${security.rate-limit.auth-per-minute:10}") int authPerMinute,
             @Value("${security.rate-limit.api-per-minute:120}") int apiPerMinute,
-            @Value("${security.rate-limit.enabled:true}") boolean enabled) {
+            @Value("${security.rate-limit.enabled:true}") boolean enabled,
+            @Value("${security.rate-limit.redis-enabled:true}") boolean redisEnabled) {
         this.objectMapper = objectMapper;
         this.authPerMinute = enabled ? authPerMinute : Integer.MAX_VALUE;
         this.apiPerMinute = enabled ? apiPerMinute : Integer.MAX_VALUE;
+        this.enabled = enabled;
+        this.redisTemplate = redisTemplateProvider.getIfAvailable();
+        this.redisEnabled = redisEnabled && this.redisTemplate != null;
     }
 
     @Override
@@ -72,6 +129,10 @@ public class RateLimitWebFilter implements WebFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        if (!enabled) {
+            return chain.filter(exchange);
+        }
+
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
         if (HttpMethod.OPTIONS.equals(request.getMethod())
@@ -84,6 +145,41 @@ public class RateLimitWebFilter implements WebFilter, Ordered {
         int limit = isAuthEndpoint ? authPerMinute : apiPerMinute;
         String bucketKey = (isAuthEndpoint ? "auth:" : "api:") + resolveClientIp(request);
 
+        if (redisEnabled && redisTemplate != null) {
+            String redisKey = REDIS_KEY_PREFIX + bucketKey;
+            return redisTemplate.execute(RATE_LIMIT_SCRIPT, List.of(redisKey), List.of(String.valueOf(WINDOW_SECONDS)))
+                    .next()
+                    .timeout(REDIS_TIMEOUT)
+                    .map(result -> parseRedisDecision(result, limit))
+                    .switchIfEmpty(Mono.fromSupplier(() -> evaluateInMemory(bucketKey, limit)))
+                    .onErrorResume(ex -> {
+                        log.warn("Redis rate limit kontrolü başarısız, bellek-içi sayaca geçiliyor: key={}, sebep={}",
+                                redisKey, ex.getMessage());
+                        return Mono.just(evaluateInMemory(bucketKey, limit));
+                    })
+                    .flatMap(decision -> decision.allowed()
+                            ? chain.filter(exchange)
+                            : writeTooManyRequests(exchange, decision.retryAfterSeconds(), isAuthEndpoint));
+        }
+
+        RateLimitDecision decision = evaluateInMemory(bucketKey, limit);
+        if (!decision.allowed()) {
+            return writeTooManyRequests(exchange, decision.retryAfterSeconds(), isAuthEndpoint);
+        }
+        return chain.filter(exchange);
+    }
+
+    private RateLimitDecision parseRedisDecision(String rawResult, int limit) {
+        if (rawResult == null || !rawResult.contains(":")) {
+            return new RateLimitDecision(true, WINDOW_SECONDS);
+        }
+        String[] parts = rawResult.split(":", 2);
+        long count = Long.parseLong(parts[0]);
+        long ttl = Math.max(1L, Long.parseLong(parts[1]));
+        return new RateLimitDecision(count <= limit, ttl);
+    }
+
+    private RateLimitDecision evaluateInMemory(String bucketKey, int limit) {
         long now = Instant.now().getEpochSecond();
         WindowCounter counter = buckets.computeIfAbsent(bucketKey, k -> new WindowCounter(now));
 
@@ -98,11 +194,7 @@ public class RateLimitWebFilter implements WebFilter, Ordered {
             retryAfterSeconds = Math.max(1L, WINDOW_SECONDS - (now - counter.windowStartEpochSecond));
         }
 
-        if (currentCount > limit) {
-            return writeTooManyRequests(exchange, retryAfterSeconds, isAuthEndpoint);
-        }
-
-        return chain.filter(exchange);
+        return new RateLimitDecision(currentCount <= limit, retryAfterSeconds);
     }
 
     private String resolveClientIp(ServerHttpRequest request) {

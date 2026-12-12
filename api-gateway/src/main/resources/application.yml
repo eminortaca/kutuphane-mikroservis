@@ -5,6 +5,11 @@ server:
 spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 1s
   config:
     import: optional:file:.env[.properties],optional:file:../.env[.properties]
   application:
@@ -83,5 +88,6 @@ security:
   internal-secret: ${INTERNAL_API_SECRET}
   rate-limit:
     enabled: true
+    redis-enabled: ${RATE_LIMIT_REDIS_ENABLED:true}
     auth-per-minute: ${RATE_LIMIT_AUTH_PER_MINUTE:10}
     api-per-minute: ${RATE_LIMIT_API_PER_MINUTE:120}

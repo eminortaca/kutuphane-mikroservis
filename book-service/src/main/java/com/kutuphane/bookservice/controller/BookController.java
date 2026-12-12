@@ -1,12 +1,11 @@
 package com.kutuphane.bookservice.controller;
 
+import com.kutuphane.bookservice.dto.BookPageResponse;
 import com.kutuphane.bookservice.dto.BookRequest;
 import com.kutuphane.bookservice.dto.BookResponse;
-import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.service.BookService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -42,14 +41,11 @@ public class BookController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "20") int size) {
-        Page<Book> result = bookService.searchBooks(title, author, category, page, size);
-        List<BookResponse> body = result.getContent().stream()
-                .map(BookResponse::from)
-                .toList();
+        BookPageResponse result = bookService.searchBooks(title, author, category, page, size);
         return ResponseEntity.ok()
-                .header("X-Total-Count", String.valueOf(result.getTotalElements()))
-                .header("X-Total-Pages", String.valueOf(result.getTotalPages()))
-                .body(body);
+                .header("X-Total-Count", String.valueOf(result.totalElements()))
+                .header("X-Total-Pages", String.valueOf(result.totalPages()))
+                .body(result.items());
     }
 
     // 3. ID'ye göre kitap getir

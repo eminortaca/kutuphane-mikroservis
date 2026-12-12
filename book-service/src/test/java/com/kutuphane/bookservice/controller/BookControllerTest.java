@@ -1,6 +1,8 @@
 package com.kutuphane.bookservice.controller;
 
 import com.kutuphane.bookservice.config.GatewaySecretFilter;
+import com.kutuphane.bookservice.dto.BookPageResponse;
+import com.kutuphane.bookservice.dto.BookResponse;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
 import com.kutuphane.bookservice.exception.BookNotFoundException;
@@ -8,8 +10,6 @@ import com.kutuphane.bookservice.service.BookService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,7 +83,7 @@ class BookControllerTest {
     void getAllBooks_shouldReturn200AndPaginationHeaders() throws Exception {
         Book book = new Book(1L, "Nutuk", "Atatürk", "978-02", "Tarih", 1927, 2, 2);
         when(bookService.searchBooks(null, null, null, 0, 20))
-                .thenReturn(new PageImpl<>(List.of(book), PageRequest.of(0, 20), 1));
+                .thenReturn(new BookPageResponse(List.of(BookResponse.from(book)), 1, 1));
 
         mockMvc.perform(get("/api/books")
                         .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))

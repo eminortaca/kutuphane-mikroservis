@@ -1,5 +1,7 @@
 package com.kutuphane.bookservice.service;
 
+import com.kutuphane.bookservice.config.RedisCacheConfig;
+import com.kutuphane.bookservice.dto.BookPageResponse;
 import com.kutuphane.bookservice.dto.BookRequest;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
@@ -8,9 +10,13 @@ import com.kutuphane.bookservice.exception.DuplicateIsbnException;
 import com.kutuphane.bookservice.exception.OutOfStockException;
 import com.kutuphane.bookservice.repository.BookRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+
+import java.util.Locale;
 
 // Kitaplarla ilgili tüm iş mantığı burada toplanır; Controller sadece HTTP isteklerini karşılar.
 @Service
@@ -20,6 +26,7 @@ public class BookService {
     private final BookRepository bookRepository;
 
     // 1. Yeni kitap ekle
+    @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
     public Book createBook(BookRequest request) {
         String isbn = normalizeOptional(request.getIsbn());
         if (isbn != null && bookRepository.existsByIsbnIgnoreCase(isbn)) {
@@ -42,24 +49,43 @@ public class BookService {
         return bookRepository.save(book);
     }
 
-    // 2. Kitapları filtrele ve sayfalı getir
-    public Page<Book> searchBooks(String title, String author, String category, int page, int size) {
+    // 2. Kitapları filtrele ve sayfalı getir (Redis önbellekli)
+    @Cacheable(
+            cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE,
+            key = "T(com.kutuphane.bookservice.service.BookService).searchCacheKey(#title, #author, #category, #page, #size)"
+    )
+    public BookPageResponse searchBooks(String title, String author, String category, int page, int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 100);
-        return bookRepository.searchBooks(
+        return BookPageResponse.from(bookRepository.searchBooks(
                 normalizeOptional(title),
                 normalizeOptional(author),
                 normalizeOptional(category),
-                PageRequest.of(safePage, safeSize));
+                PageRequest.of(safePage, safeSize)));
+    }
+
+    public static String searchCacheKey(String title, String author, String category, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        return normalizeKeyPart(title) + "|"
+                + normalizeKeyPart(author) + "|"
+                + normalizeKeyPart(category) + "|"
+                + safePage + "|"
+                + safeSize;
     }
 
     // 4. ID'ye göre kitap getir (Kitap yoksa 404 döner -> GlobalExceptionHandler)
+    @Cacheable(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id")
     public Book getBookById(Long id) {
         return bookRepository.findById(id)
                 .orElseThrow(() -> new BookNotFoundException(id));
     }
 
     // 5. Kitap güncelle
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+    })
     public Book updateBook(Long id, BookRequest request) {
         Book book = getBookById(id);
 
@@ -91,6 +117,10 @@ public class BookService {
     }
 
     // 6. Kitap sil (aktif ödünçte kopya varsa engelle)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+    })
     public void deleteBook(Long id) {
         Book book = getBookById(id);
         int borrowedCopies = getBorrowedCopies(book);
@@ -102,6 +132,10 @@ public class BookService {
     }
 
     // 7. Kitap ödünç alındığında stoğu 1 düşür
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+    })
     public Book decreaseStock(Long id) {
         Book book = getBookById(id); // Kitap hiç yoksa burada 404 fırlar
 
@@ -114,6 +148,10 @@ public class BookService {
     }
 
     // 8. Stoğu 1 artır (İade veya telafi işlemi için)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+    })
     public Book increaseStock(Long id) {
         int updatedRows = bookRepository.increaseStock(id);
         if (updatedRows == 0) {
@@ -129,5 +167,9 @@ public class BookService {
 
     private String normalizeOptional(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private static String normalizeKeyPart(String value) {
+        return (value == null || value.isBlank()) ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 }

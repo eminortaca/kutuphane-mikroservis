@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
 
 public interface BookRepository extends JpaRepository<Book, Long> {
 
@@ -44,4 +45,7 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Book b SET b.stock = b.stock + 1 WHERE b.id = :id")
     int increaseStock(@Param("id") Long id);
+
+    @Query("SELECT DISTINCT b.category FROM Book b WHERE b.category IS NOT NULL ORDER BY b.category ASC")
+    List<String> findDistinctCategories();
 }

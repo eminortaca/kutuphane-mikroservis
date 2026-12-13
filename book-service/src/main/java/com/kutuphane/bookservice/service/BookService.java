@@ -16,6 +16,7 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Locale;
 
 // Kitaplarla ilgili tüm iş mantığı burada toplanır; Controller sadece HTTP isteklerini karşılar.
@@ -79,6 +80,9 @@ public class BookService {
     public Book getBookById(Long id) {
         return bookRepository.findById(id)
                 .orElseThrow(() -> new BookNotFoundException(id));
+    }
+    public List<String> getCategories() {
+        return bookRepository.findDistinctCategories();
     }
 
     // 5. Kitap güncelle

@@ -7,6 +7,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 @DataJpaTest(properties = "eureka.client.enabled=false")
@@ -58,5 +60,17 @@ class BookRepositoryTest {
 
         assertEquals(1, result.getTotalElements());
         assertEquals("Suç ve Ceza", result.getContent().getFirst().getTitle());
+    }
+
+    @Test
+    void findDistinctCategories_shouldReturnUniqueNonNullCategoriesSortedAlphabetically() {
+        bookRepository.save(new Book(null, "Suç ve Ceza", "Dostoyevski", "ISBN-7", "Roman", 1866, 3, 3));
+        bookRepository.save(new Book(null, "Kürk Mantolu Madonna", "Sabahattin Ali", "ISBN-8", "Roman", 1943, 2, 2));
+        bookRepository.save(new Book(null, "1984", "George Orwell", "ISBN-9", "Distopya", 1949, 4, 4));
+        bookRepository.save(new Book(null, "Kategorisiz Kitap", "Bilinmeyen", "ISBN-10", null, 2020, 1, 1));
+
+        List<String> categories = bookRepository.findDistinctCategories();
+
+        assertEquals(List.of("Distopya", "Roman"), categories);
     }
 }

@@ -47,6 +47,11 @@ public class BookController {
                 .header("X-Total-Pages", String.valueOf(result.totalPages()))
                 .body(result.items());
     }
+    @GetMapping("/categories")
+    public List<String> getCategories() {
+        List<String> categories = bookService.getCategories();
+        return categories;
+    }
 
     // 3. ID'ye göre kitap getir
     @GetMapping("/{id}")

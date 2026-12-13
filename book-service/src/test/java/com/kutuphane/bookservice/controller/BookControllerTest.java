@@ -117,4 +117,16 @@ class BookControllerTest {
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.error").value("Conflict"));
     }
+
+    @Test
+    void getCategories_shouldReturn200AndCategoryList() throws Exception {
+        when(bookService.getCategories()).thenReturn(List.of("Distopya", "Roman"));
+
+        mockMvc.perform(get("/api/books/categories")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0]").value("Distopya"))
+                .andExpect(jsonPath("$[1]").value("Roman"));
+    }
 }

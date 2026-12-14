@@ -21,9 +21,20 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
+      - name: Maven Wrapper önbelleğini yükle
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-mvnw-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Tüm mikroservisleri derle ve test et
         run: |
           chmod +x mvnw
+          for i in 1 2 3; do
+            ./mvnw -B --version && break
+            echo "Maven Wrapper indirilemedi (deneme $i/3), 5 sn sonra tekrar deneniyor..."
+            sleep 5
+          done
           ./mvnw -B test
 
   frontend-build:

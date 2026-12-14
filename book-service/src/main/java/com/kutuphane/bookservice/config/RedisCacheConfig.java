@@ -20,6 +20,7 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.List;
 
 // Kitap kataloğu için Redis Cache-Aside yapılandırması.
 // Redis erişilemezse istekleri düşürmemek için hataları loglayıp veritabanından devam eder.
@@ -30,6 +31,7 @@ public class RedisCacheConfig implements CachingConfigurer {
 
     public static final String BOOK_BY_ID_CACHE = "books:byId";
     public static final String BOOK_SEARCH_CACHE = "books:search";
+    public static final String BOOK_CATEGORIES_CACHE = "books:categories";
 
     @Bean
     @ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis", matchIfMissing = true)
@@ -53,11 +55,17 @@ public class RedisCacheConfig implements CachingConfigurer {
                 .serializeValuesWith(RedisSerializationContext.SerializationPair
                         .fromSerializer(new JacksonJsonRedisSerializer<>(BookPageResponse.class)));
 
+        RedisCacheConfiguration categoryConfig = baseConfig
+                .entryTtl(Duration.ofSeconds(searchTtlSeconds))
+                .serializeValuesWith(RedisSerializationContext.SerializationPair
+                        .fromSerializer(new JacksonJsonRedisSerializer<>(List.class)));
+
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(byIdConfig)
                 .withInitialCacheConfigurations(Map.of(
                         BOOK_BY_ID_CACHE, byIdConfig,
-                        BOOK_SEARCH_CACHE, searchConfig
+                        BOOK_SEARCH_CACHE, searchConfig,
+                        BOOK_CATEGORIES_CACHE, categoryConfig
                 ))
                 .build();
     }

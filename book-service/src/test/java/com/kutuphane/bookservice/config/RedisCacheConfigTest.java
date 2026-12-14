@@ -50,6 +50,19 @@ class RedisCacheConfigTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void categoriesSerializer_shouldRoundTripList() {
+        JacksonJsonRedisSerializer<List> serializer = new JacksonJsonRedisSerializer<>(List.class);
+        List<String> original = List.of("Distopya", "Roman");
+
+        byte[] bytes = serializer.serialize(original);
+        List<String> restored = serializer.deserialize(bytes);
+
+        assertNotNull(restored);
+        assertEquals(List.of("Distopya", "Roman"), restored);
+    }
+
+    @Test
     void cacheErrorHandler_shouldSwallowExceptionsGracefully() {
         RedisCacheConfig config = new RedisCacheConfig();
         CacheErrorHandler errorHandler = config.errorHandler();

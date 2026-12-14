@@ -27,7 +27,10 @@ public class BookService {
     private final BookRepository bookRepository;
 
     // 1. Yeni kitap ekle
-    @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_CATEGORIES_CACHE, allEntries = true)
+    })
     public Book createBook(BookRequest request) {
         String isbn = normalizeOptional(request.getIsbn());
         if (isbn != null && bookRepository.existsByIsbnIgnoreCase(isbn)) {
@@ -81,6 +84,7 @@ public class BookService {
         return bookRepository.findById(id)
                 .orElseThrow(() -> new BookNotFoundException(id));
     }
+    @Cacheable(cacheNames = RedisCacheConfig.BOOK_CATEGORIES_CACHE)
     public List<String> getCategories() {
         return bookRepository.findDistinctCategories();
     }
@@ -88,7 +92,8 @@ public class BookService {
     // 5. Kitap güncelle
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
-            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_CATEGORIES_CACHE, allEntries = true)
     })
     public Book updateBook(Long id, BookRequest request) {
         Book book = getBookById(id);
@@ -123,7 +128,8 @@ public class BookService {
     // 6. Kitap sil (aktif ödünçte kopya varsa engelle)
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),
-            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true)
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(cacheNames = RedisCacheConfig.BOOK_CATEGORIES_CACHE, allEntries = true)
     })
     public void deleteBook(Long id) {
         Book book = getBookById(id);

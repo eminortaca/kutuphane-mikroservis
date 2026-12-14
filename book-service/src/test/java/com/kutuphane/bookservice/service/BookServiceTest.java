@@ -1,6 +1,7 @@
 package com.kutuphane.bookservice.service;
 
 import com.kutuphane.bookservice.dto.BookRequest;
+import com.kutuphane.bookservice.dto.BookSummaryResponse;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
 import com.kutuphane.bookservice.exception.DuplicateIsbnException;
@@ -108,5 +109,19 @@ class BookServiceTest {
         when(bookRepository.decreaseStockIfAvailable(1L)).thenReturn(0);
 
         assertThrows(OutOfStockException.class, () -> bookService.decreaseStock(1L));
+    }
+
+    @Test
+    void getSummary_shouldCalculateBorrowedCopiesCorrectly() {
+        when(bookRepository.count()).thenReturn(4L);
+        when(bookRepository.sumTotalCopies()).thenReturn(15L);
+        when(bookRepository.sumAvailableCopies()).thenReturn(11L);
+
+        BookSummaryResponse summary = bookService.getSummary();
+
+        assertEquals(4L, summary.totalBooks());
+        assertEquals(15L, summary.totalCopies());
+        assertEquals(11L, summary.availableCopies());
+        assertEquals(4L, summary.borrowedCopies());
     }
 }

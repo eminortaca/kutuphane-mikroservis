@@ -3,6 +3,7 @@ package com.kutuphane.bookservice.service;
 import com.kutuphane.bookservice.config.RedisCacheConfig;
 import com.kutuphane.bookservice.dto.BookPageResponse;
 import com.kutuphane.bookservice.dto.BookRequest;
+import com.kutuphane.bookservice.dto.BookSummaryResponse;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
 import com.kutuphane.bookservice.exception.BookNotFoundException;
@@ -87,6 +88,14 @@ public class BookService {
     @Cacheable(cacheNames = RedisCacheConfig.BOOK_CATEGORIES_CACHE)
     public List<String> getCategories() {
         return bookRepository.findDistinctCategories();
+    }
+
+    public BookSummaryResponse getSummary() {
+        long totalBooks = bookRepository.count();
+        long totalCopies = bookRepository.sumTotalCopies();
+        long availableCopies = bookRepository.sumAvailableCopies();
+        long borrowedCopies = Math.max(0L, totalCopies - availableCopies);
+        return new BookSummaryResponse(totalBooks, totalCopies, availableCopies, borrowedCopies);
     }
 
     // 5. Kitap güncelle

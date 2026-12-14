@@ -73,4 +73,16 @@ class BookRepositoryTest {
 
         assertEquals(List.of("Distopya", "Roman"), categories);
     }
+
+    @Test
+    void sumTotalCopiesAndAvailableCopies_shouldReturnTotalsAndZeroWhenEmpty() {
+        assertEquals(0L, bookRepository.sumTotalCopies());
+        assertEquals(0L, bookRepository.sumAvailableCopies());
+
+        bookRepository.save(new Book(null, "Suç ve Ceza", "Dostoyevski", "ISBN-11", "Roman", 1866, 2, 4));
+        bookRepository.save(new Book(null, "1984", "George Orwell", "ISBN-12", "Distopya", 1949, 3, null));
+
+        assertEquals(7L, bookRepository.sumTotalCopies());
+        assertEquals(5L, bookRepository.sumAvailableCopies());
+    }
 }

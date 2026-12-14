@@ -3,6 +3,7 @@ package com.kutuphane.bookservice.controller;
 import com.kutuphane.bookservice.dto.BookPageResponse;
 import com.kutuphane.bookservice.dto.BookRequest;
 import com.kutuphane.bookservice.dto.BookResponse;
+import com.kutuphane.bookservice.dto.BookSummaryResponse;
 import com.kutuphane.bookservice.service.BookService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,11 @@ public class BookController {
     public List<String> getCategories() {
         List<String> categories = bookService.getCategories();
         return categories;
+    }
+
+    @GetMapping("/summary")
+    public BookSummaryResponse getSummary() {
+        return bookService.getSummary();
     }
 
     // 3. ID'ye göre kitap getir

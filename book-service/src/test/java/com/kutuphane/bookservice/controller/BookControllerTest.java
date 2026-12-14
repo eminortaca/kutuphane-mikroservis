@@ -3,6 +3,7 @@ package com.kutuphane.bookservice.controller;
 import com.kutuphane.bookservice.config.GatewaySecretFilter;
 import com.kutuphane.bookservice.dto.BookPageResponse;
 import com.kutuphane.bookservice.dto.BookResponse;
+import com.kutuphane.bookservice.dto.BookSummaryResponse;
 import com.kutuphane.bookservice.entity.Book;
 import com.kutuphane.bookservice.exception.BookInUseException;
 import com.kutuphane.bookservice.exception.BookNotFoundException;
@@ -128,5 +129,18 @@ class BookControllerTest {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0]").value("Distopya"))
                 .andExpect(jsonPath("$[1]").value("Roman"));
+    }
+
+    @Test
+    void getSummary_shouldReturn200AndInventorySummary() throws Exception {
+        when(bookService.getSummary()).thenReturn(new BookSummaryResponse(6L, 21L, 18L, 3L));
+
+        mockMvc.perform(get("/api/books/summary")
+                        .header(GatewaySecretFilter.GATEWAY_SECRET_HEADER, GATEWAY_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalBooks").value(6))
+                .andExpect(jsonPath("$.totalCopies").value(21))
+                .andExpect(jsonPath("$.availableCopies").value(18))
+                .andExpect(jsonPath("$.borrowedCopies").value(3));
     }
 }

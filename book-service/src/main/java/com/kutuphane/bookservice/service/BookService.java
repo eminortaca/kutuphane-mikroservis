@@ -98,6 +98,11 @@ public class BookService {
         return new BookSummaryResponse(totalBooks, totalCopies, availableCopies, borrowedCopies);
     }
 
+    // İç servislerin (ör. ai-service) tüm kataloğu senkronize edebilmesi için sayfalamasız liste
+    public List<Book> getAllBooksForInternalSync() {
+        return bookRepository.findAll();
+    }
+
     // 5. Kitap güncelle
     @Caching(evict = {
             @CacheEvict(cacheNames = RedisCacheConfig.BOOK_BY_ID_CACHE, key = "#id"),

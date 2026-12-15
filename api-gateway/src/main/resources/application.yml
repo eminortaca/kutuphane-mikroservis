@@ -53,6 +53,12 @@ spring:
               predicates:
                 - Path=/api/notifications/**
 
+            # /api/ai/** -> Python FastAPI RAG servisi (ai-service)
+            - id: ai-service
+              uri: ${AI_SERVICE_URI:http://localhost:8085}
+              predicates:
+                - Path=/api/ai/**
+
           # Tarayici tabanli bir frontend (React/Angular vb.) icin CORS
           globalcors:
             cors-configurations:

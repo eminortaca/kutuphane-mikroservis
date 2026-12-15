@@ -35,3 +35,7 @@ services:
   notification-service:
     ports:
       - "127.0.0.1:8084:8084"
+
+  ai-service:
+    ports:
+      - "127.0.0.1:8085:8085"

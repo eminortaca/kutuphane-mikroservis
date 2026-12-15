@@ -3,3 +3,7 @@
 CREATE DATABASE memberdb;
 CREATE DATABASE borrowingdb;
 CREATE DATABASE notificationdb;
+CREATE DATABASE aidb;
+
+\connect aidb
+CREATE EXTENSION IF NOT EXISTS vector;

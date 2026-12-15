@@ -319,6 +319,52 @@ class JwtAuthGatewayFilterTest {
         assertEquals("cid-resp-403", forbiddenJson.get("correlationId").asString());
     }
 
+    @Test
+    void publicAiAskAndStatus_withoutToken_shouldPassThroughWithGatewaySecret() {
+        MockServerWebExchange askExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/ask")
+                        .header("X-Auth-Role", "ADMIN")
+                        .build());
+        AtomicReference<ServerWebExchange> askForwarded = new AtomicReference<>();
+        filter.filter(askExchange, passThroughChain(askForwarded)).block();
+
+        assertNotNull(askForwarded.get());
+        assertEquals("test-gateway-secret", askForwarded.get().getRequest().getHeaders().getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+        assertNull(askForwarded.get().getRequest().getHeaders().getFirst("X-Auth-Role"));
+
+        MockServerWebExchange statusExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/ai/status").build());
+        AtomicReference<ServerWebExchange> statusForwarded = new AtomicReference<>();
+        filter.filter(statusExchange, passThroughChain(statusForwarded)).block();
+
+        assertNotNull(statusForwarded.get());
+        assertEquals("test-gateway-secret", statusForwarded.get().getRequest().getHeaders().getFirst(JwtAuthGatewayFilter.GATEWAY_SECRET_HEADER));
+    }
+
+    @Test
+    void aiSync_shouldRequireAdminOrLibrarian() {
+        MockServerWebExchange unauth = MockServerWebExchange.from(MockServerHttpRequest.post("/api/ai/sync").build());
+        filter.filter(unauth, passThroughChain(new AtomicReference<>())).block();
+        assertEquals(HttpStatus.UNAUTHORIZED, unauth.getResponse().getStatusCode());
+
+        String memberToken = jwtService.generateToken("member1", "MEMBER", 1L);
+        MockServerWebExchange member = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/sync")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)
+                        .build());
+        filter.filter(member, passThroughChain(new AtomicReference<>())).block();
+        assertEquals(HttpStatus.FORBIDDEN, member.getResponse().getStatusCode());
+
+        String adminToken = jwtService.generateToken("admin", "ADMIN", null);
+        MockServerWebExchange admin = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/sync")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .build());
+        AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+        filter.filter(admin, passThroughChain(forwarded)).block();
+        assertNotNull(forwarded.get());
+    }
+
     private GatewayFilterChain passThroughChain(AtomicReference<ServerWebExchange> captured) {
         return ex -> {
             captured.set(ex);

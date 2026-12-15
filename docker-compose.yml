@@ -22,7 +22,7 @@ services:
       retries: 5
 
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: kutuphane-postgres
     environment:
       - POSTGRES_DB=bookdb
@@ -151,6 +151,7 @@ services:
       - JWT_EXPIRATION_SECONDS=${JWT_EXPIRATION_SECONDS:-3600}
       - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
       - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
+      - AI_SERVICE_URI=http://ai-service:8085
       - REDIS_HOST=redis
       - REDIS_PORT=6379
     depends_on:
@@ -158,6 +159,34 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  ai-service:
+    build: ./ai-service
+    container_name: ai-service
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=aidb
+      - POSTGRES_USER=${POSTGRES_USER:?POSTGRES_USER .env dosyasinda tanimlanmalidir}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimlanmalidir}
+      - BOOK_SERVICE_URL=http://book-service:8081
+      - GATEWAY_SECRET=${GATEWAY_SECRET:?GATEWAY_SECRET .env dosyasinda tanimlanmalidir}
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET .env dosyasinda tanimlanmalidir}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - EMBEDDING_MODEL=paraphrase-multilingual-MiniLM-L12-v2
+      - SIMILARITY_THRESHOLD=0.38
+    depends_on:
+      postgres:
+        condition: service_healthy
+      book-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8085/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   frontend:
     build: ./frontend

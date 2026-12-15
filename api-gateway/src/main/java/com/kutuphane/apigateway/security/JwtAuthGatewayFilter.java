@@ -61,9 +61,12 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        // 2. Katalog okuma (GET /api/books ve GET /api/books/{id}) herkese açık; ancak servis erişimi için X-Gateway-Secret eklenir
-        if (HttpMethod.GET.equals(method)
-                && (path.equals("/api/books") || path.startsWith("/api/books/"))) {
+        // 2. Katalog okuma (GET /api/books/**) ve AI Asistan soru/durum uçları herkese açık; X-Gateway-Secret eklenir
+        boolean isPublicCatalogGet = HttpMethod.GET.equals(method)
+                && (path.equals("/api/books") || path.startsWith("/api/books/"));
+        boolean isPublicAiEndpoint = (HttpMethod.POST.equals(method) && path.equals("/api/ai/ask"))
+                || (HttpMethod.GET.equals(method) && path.equals("/api/ai/status"));
+        if (isPublicCatalogGet || isPublicAiEndpoint) {
             ServerHttpRequest publicRequest = request.mutate()
                     .headers(headers -> {
                         stripSpoofedHeaders(headers);
@@ -134,6 +137,11 @@ public class JwtAuthGatewayFilter implements GlobalFilter, Ordered {
         // MEMBER: Kitap ekleyemez, güncelleyemez, silemez
         if (path.equals("/api/books") || path.startsWith("/api/books/")) {
             return "Kitap envanterini yalnızca ADMIN veya LIBRARIAN değiştirebilir!";
+        }
+
+        // MEMBER: Yapay zeka vektör indeksini güncelleyemez (POST /api/ai/sync)
+        if (path.equals("/api/ai") || path.startsWith("/api/ai/")) {
+            return "Yapay zeka indeksini yalnızca ADMIN veya LIBRARIAN güncelleyebilir!";
         }
 
         // MEMBER: Üye işlemlerinde sadece kendi profilini (GET /api/members/{kendiId}) görebilir

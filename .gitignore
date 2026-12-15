@@ -24,3 +24,9 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Python (ai-service) geçici dosyaları
+__pycache__/
+*.py[cod]
+.pytest_cache/
+ai-service/.venv/

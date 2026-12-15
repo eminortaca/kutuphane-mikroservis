@@ -305,4 +305,18 @@ export const api = {
     request(`/api/reservations/${id}/cancel`, {
       method: 'PUT',
     }),
+
+  // AI Asistan (RAG)
+  aiStatus: () => request('/api/ai/status'),
+
+  aiAsk: (question, topK = 3) =>
+    request('/api/ai/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question, topK }),
+    }),
+
+  aiSync: () =>
+    request('/api/ai/sync', {
+      method: 'POST',
+    }),
 };

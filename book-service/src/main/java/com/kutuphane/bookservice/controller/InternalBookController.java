@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 
 // SERVİSLER ARASI (internal) uç noktalar - SADECE Borrowing-Service çağırmalı!
 // API Gateway'de /internal/** için rota yoktur; ayrıca servisin kendi portuna (8081)
@@ -22,6 +23,16 @@ public class InternalBookController {
 
     @Value("${internal.api.secret}")
     private String internalSecret;
+
+    // AI servisinin tüm kitap kataloğunu vektör indeksine alabilmesi için iç liste ucu
+    @GetMapping
+    public List<BookResponse> getAllBooks(
+            @RequestHeader(value = "X-Internal-Secret", required = false) String secret) {
+        validateInternalSecret(secret);
+        return bookService.getAllBooksForInternalSync().stream()
+                .map(BookResponse::from)
+                .toList();
+    }
 
     // Rezervasyon kontrolü için tekil kitap ve stok bilgisi getir
     @GetMapping("/{id}")

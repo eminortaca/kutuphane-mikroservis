@@ -10,9 +10,11 @@ import {
   Library,
   LogIn,
   LogOut,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { api, getStoredAuth, saveAuth, setTraceListener } from './api/client';
+import AiAssistantTab from './components/AiAssistantTab';
 import BooksTab from './components/BooksTab';
 import BorrowingsTab from './components/BorrowingsTab';
 import DashboardTab from './components/DashboardTab';
@@ -45,6 +47,10 @@ const TAB_META = {
   notifications: {
     title: 'Bildirimler',
     subtitle: 'Notification-Service (8084) — RabbitMQ asenkron olay bildirimleri',
+  },
+  ai: {
+    title: 'AI Asistan',
+    subtitle: 'AI-Service (8085 / Python) — pgvector anlamsal arama ve RAG yanıtı',
   },
 };
 
@@ -228,6 +234,12 @@ export default function App() {
               </span>
             )}
           </button>
+          <button
+            className={`nav-item ${activeTab === 'ai' ? 'active' : ''}`}
+            onClick={() => setActiveTab('ai')}
+          >
+            <Sparkles size={18} /> AI Asistan
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -310,6 +322,7 @@ export default function App() {
           {activeTab === 'notifications' && (
             <NotificationsTab auth={auth} notify={notify} onDataChanged={refreshOverview} />
           )}
+          {activeTab === 'ai' && <AiAssistantTab auth={auth} notify={notify} />}
         </main>
       </div>
 

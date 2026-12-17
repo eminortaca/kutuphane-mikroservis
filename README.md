@@ -2,9 +2,9 @@
 
 [![Java CI - Mikroservis Testleri](https://github.com/eminortaca/kutuphane-mikroservis/actions/workflows/ci.yml/badge.svg)](https://github.com/eminortaca/kutuphane-mikroservis/actions/workflows/ci.yml)
 
-Bu proje, **Spring Boot `4.1.1`**, **Spring Cloud `2025.1.3`**, **PostgreSQL 16**, **RabbitMQ 4**, **Liquibase** ve **React 19 (Vite 6 / Nginx)** kullanılarak geliştirilmiş uçtan uca bir **Kütüphane Yönetim Sistemi** mikroservis uygulamasıdır. Sistem; kitap envanteri ve stok takibi, üye yönetimi, ödünç alma/süre uzatma/iade, gecikme cezası tahsilatı, FIFO kitap rezervasyon sırası ve asenkron olay tabanlı bildirim süreçlerini **6 Java mikroservisi** ve **1 React önyüz uygulaması** üzerinden yürütür.
+Bu proje, **Spring Boot `4.1.1`**, **Spring Cloud `2025.1.3`**, **Python 3.11 / FastAPI**, **PostgreSQL 16 (`pgvector`)**, **Redis 7**, **RabbitMQ 4**, **Liquibase** ve **React 19 (Vite 6 / Nginx)** kullanılarak geliştirilmiş uçtan uca bir **Kütüphane Yönetim Sistemi (Polyglot Mikroservis)** uygulamasıdır. Sistem; kitap envanteri ve stok takibi, üye yönetimi ve BCrypt kimlik doğrulama, ödünç alma/süre uzatma/iade, gecikme cezası tahsilatı, FIFO kitap rezervasyon sırası, asenkron olay tabanlı bildirim süreçleri ve **RAG tabanlı anlamsal AI Kütüphane Asistanı**nı **6 Java mikroservisi**, **1 Python AI mikroservisi** ve **1 React önyüz uygulaması** üzerinden yürütür.
 
-Projede yalnızca CRUD işlemleri değil; gerçek dünya mikroservis mimarilerinde kullanılan **Servis Keşfi (Eureka)**, **Reaktif Tek Giriş Noktası (API Gateway)**, **Merkezi JWT + RBAC ve Çift Katmanlı Gizli Anahtar Koruması (`X-Gateway-Secret`, `X-Internal-Secret`)**, **Devre Kesici (Resilience4j Circuit Breaker)**, **Saga Telafisi (`TransactionTemplate` + Compensation)**, **Atomik Stok Güncellemesi**, **Optimistic Locking (`@Version`)**, **Olay Tabanlı Mimari (RabbitMQ Topic Exchange + Retry + DLQ + `eventId` Idempotency)**, **Liquibase Şema Migrasyonu** ve **Uçtan Uca İstek Takibi (`X-Correlation-Id`)** desenleri uygulanmıştır.
+Projede yalnızca CRUD işlemleri değil; gerçek dünya mikroservis mimarilerinde kullanılan **Servis Keşfi (Eureka)**, **Reaktif Tek Giriş Noktası (API Gateway)**, **Merkezi JWT + Refresh Token + DB/BCrypt Doğrulama + RBAC**, **Dağıtık Rate Limiting (Redis Atomik Lua + Bellek Fallback)**, **Redis Cache-Aside (`@Cacheable` / `@CacheEvict`)**, **Çift Katmanlı Gizli Anahtar Koruması (`X-Gateway-Secret`, `X-Internal-Secret`)**, **Devre Kesici (Resilience4j Circuit Breaker)**, **Saga Telafisi (`TransactionTemplate` + Compensation)**, **Transactional Outbox (`outbox_events` + `OutboxRelay`)**, **Atomik Stok Güncellemesi**, **Optimistic Locking (`@Version`)**, **Olay Tabanlı Mimari (RabbitMQ Topic Exchange + Retry + DLQ + `eventId` Idempotency)**, **RAG (`sentence-transformers` + `pgvector` + Gemini API)**, **Liquibase Şema Migrasyonu**, **`non-root` Konteyner + Graceful Shutdown** ve **Uçtan Uca İstek Takibi (`X-Correlation-Id`)** desenleri uygulanmıştır.
 
 ---
 
@@ -26,18 +26,20 @@ Projede yalnızca CRUD işlemleri değil; gerçek dünya mikroservis mimarilerin
 
 ## 🏗️ 1. Sistem Mimarisi ve Genel Bakış
 
-Sistem **6 Java mikroservisi**, **React 19 önyüzü**, **PostgreSQL 16 (4 izole veritabanı)** ve **RabbitMQ 4** mesaj kuyruğundan oluşur:
+Sistem **6 Java mikroservisi**, **1 Python AI (RAG) mikroservisi**, **React 19 önyüzü**, **PostgreSQL 16 + `pgvector` (5 izole veritabanı)**, **Redis 7** ve **RabbitMQ 4** mesaj kuyruğundan oluşur:
 
 | Bileşen | Port | Veritabanı | Rolü ve Sorumluluğu |
 | :--- | :---: | :---: | :--- |
-| **`discovery-server`** | `8761` | — | **Netflix Eureka Server** — Tüm mikroservislerin kayıt olduğu ve birbirlerinin adreslerini dinamik olarak çözdüğü servis keşif sunucusu. |
-| **`api-gateway`** | `8080` | — | **Spring Cloud Gateway (WebFlux)** — Tüm dış isteklerin karşılandığı tek giriş noktası; JWT doğrulama, RBAC, CORS, `X-Correlation-Id`, `DedupeResponseHeader`, `PreserveHostHeader` ve `X-Gateway-Secret` ekleme. |
-| **`book-service`** | `8081` | `PostgreSQL (bookdb)` | Kitap kataloğu, çoklu filtreli arama/sayfalama (`X-Total-Count`, `X-Total-Pages`) ve `/internal/books/**` üzerinden atomik stok yönetimi. |
-| **`borrowing-service`** | `8082` | `PostgreSQL (borrowingdb)` | Ödünç alma, süre uzatma, gecikme cezası (`lateFee` / `lateFeePaid`), FIFO rezervasyon sırası, Saga telafisi, OpenFeign + Resilience4j ve RabbitMQ olay yayını. |
-| **`member-service`** | `8083` | `PostgreSQL (memberdb)` | Üye CRUD, `ACTIVE`/`SUSPENDED` durum yönetimi ve silme öncesi `borrowing-service` üzerinden aktif ödünç/borç kontrolü (OpenFeign + Resilience4j). |
-| **`notification-service`** | `8084` | `PostgreSQL (notificationdb)` | RabbitMQ olay dinleyici (`Retry + DLQ`, `eventId` idempotency) ve üye bildirim API'si. |
-| **`frontend`** | `5173` | — | **React 19 + Vite 6 + Lucide React** arayüzü. Docker'da Nginx üzerinden `5173:80` portunda yayınlanır ve `/api/` isteklerini `api-gateway:8080`'e yönlendirir. |
-| **`postgres`** | `5432` | `4 izole DB` | `postgres:16-alpine` — `bookdb`, `borrowingdb`, `memberdb`, `notificationdb` (`docker/postgres/init-databases.sql`). |
+| **`discovery-server`** | `8761` | — | **Netflix Eureka Server** — Tüm Java mikroservislerinin kayıt olduğu ve birbirlerinin adreslerini dinamik olarak çözdüğü servis keşif sunucusu (`healthcheck` + `graceful shutdown`). |
+| **`api-gateway`** | `8080` | — | **Spring Cloud Gateway (WebFlux)** — Tek giriş noktası; JWT + Refresh Token + DB Auth (`/api/auth/**`), RBAC, Redis dağıtık Rate Limiting, CORS, `X-Correlation-Id`, `DedupeResponseHeader`, `PreserveHostHeader` ve `X-Gateway-Secret` ekleme. |
+| **`book-service`** | `8081` | `PostgreSQL (bookdb)` | Kitap kataloğu, çoklu filtreli arama/sayfalama (`X-Total-Count`, `X-Total-Pages`), kategori/envanter özeti, **Redis Cache-Aside** ve `/internal/books/**` üzerinden atomik stok + AI senkronizasyonu. |
+| **`borrowing-service`** | `8082` | `PostgreSQL (borrowingdb)` | Ödünç alma, süre uzatma, gecikme cezası (`lateFee` / `lateFeePaid`), FIFO rezervasyon sırası, Saga telafisi, **Transactional Outbox** (`outbox_events` + `OutboxRelay`), OpenFeign + Resilience4j ve RabbitMQ olay yayını. |
+| **`member-service`** | `8083` | `PostgreSQL (memberdb)` | Üye CRUD, sayfalama, `ACTIVE`/`SUSPENDED` durum yönetimi, **DB + BCrypt** kullanıcı doğrulama/kayıt (`/internal/auth/**`) ve silme öncesi aktif ödünç/borç kontrolü (OpenFeign + Resilience4j). |
+| **`notification-service`** | `8084` | `PostgreSQL (notificationdb)` | RabbitMQ olay dinleyici (`Retry + DLQ`, `eventId` idempotency) ve sayfalı üye bildirim API'si. |
+| **`ai-service`** | `8085` | `PostgreSQL + pgvector (aidb)` | **Python 3.11 + FastAPI** — `paraphrase-multilingual-MiniLM-L12-v2` (384 boyutlu embedding), `pgvector` anlamsal arama, canlı stok grounding ve **Gemini API** (anahtar yoksa/kota dolarsa güvenli özet fallback) ile RAG kütüphane asistanı. |
+| **`frontend`** | `5173` | — | **React 19 + Vite 6 + Lucide React** arayüzü (7 sekme, **AI Asistan** ve üye kayıt akışı dahil). Docker'da Nginx üzerinden `5173:80` portunda yayınlanır ve `/api/` isteklerini `api-gateway:8080`'e yönlendirir. |
+| **`postgres`** | `5432` | `5 izole DB` | `pgvector/pgvector:pg16` — `bookdb`, `borrowingdb`, `memberdb`, `notificationdb`, `aidb` (`docker/postgres/init-databases.sql`). |
+| **`redis`** | `6379` | — | `redis:7-alpine` (`128mb`, `allkeys-lru`) — `book-service` önbellekleme (`books:byId`, `books:search`, `books:categories`) ve `api-gateway` dağıtık Rate Limiting sayaçları. |
 | **`rabbitmq`** | `5672` / `15672` | — | `rabbitmq:4-management-alpine` — `kutuphane.borrowing.exchange` (`TopicExchange`) + `kutuphane.notification.queue` + DLX/DLQ. |
 
 ```mermaid
@@ -58,36 +60,47 @@ flowchart TB
         BRS["Borrowing Service (Port: 8082)"]
         MS["Member Service (Port: 8083)"]
         NS["Notification Service (Port: 8084)"]
+        AIS["AI Service - Python FastAPI (Port: 8085)"]
     end
 
-    subgraph DataAndMessaging ["Veri ve Mesajlaşma Katmanı"]
+    subgraph DataAndMessaging ["Veri, Önbellek ve Mesajlaşma Katmanı"]
         BookDB[("PostgreSQL: bookdb")]
         BorrowDB[("PostgreSQL: borrowingdb")]
         MemberDB[("PostgreSQL: memberdb")]
         NotifDB[("PostgreSQL: notificationdb")]
+        AIDB[("PostgreSQL + pgvector: aidb")]
+        Redis[("Redis 7: Cache & Rate Limit (6379)")]
         RMQ["RabbitMQ 4: Topic Exchange + Retry + DLQ (5672 / 15672)"]
+        Gemini["Google Gemini API (Opsiyonel LLM)"]
     end
 
     Client -->|"Tarayıcı (UI)"| FE
     FE -->|"/api/** Proxy"| GW
     Client -->|"Doğrudan REST İstekleri (/api/**)"| GW
 
+    GW -->|"Rate Limit (Lua)"| Redis
+    GW -->|"/internal/auth/** (X-Internal-Secret)"| MS
     GW -->|"lb://book-service (X-Gateway-Secret)"| BS
     GW -->|"lb://borrowing-service (X-Gateway-Secret + X-Auth-*)"| BRS
     GW -->|"lb://member-service (X-Gateway-Secret + X-Auth-*)"| MS
     GW -->|"lb://notification-service (X-Gateway-Secret + X-Auth-*)"| NS
+    GW -->|"/api/ai/** (X-Gateway-Secret)"| AIS
 
     BRS -->|"OpenFeign + CircuitBreaker (/internal/books/** + X-Internal-Secret)"| BS
     BRS -->|"OpenFeign + CircuitBreaker (/api/members/{id} + X-Internal-Secret)"| MS
     MS -->|"OpenFeign + CircuitBreaker (/internal/borrowings/member/{id}/has-active + X-Internal-Secret)"| BRS
+    AIS -->|"HTTP (/internal/books/** + X-Internal-Secret)"| BS
 
-    BRS -->|"Olay Yayını (kutuphane.borrowing.exchange)"| RMQ
-    RMQ -->|"Olay Tüketimi (kutuphane.notification.queue / DLQ)"| NS
+    BRS -->|"OutboxRelay -> Olay Yayını"| RMQ
+    RMQ -->|"Olay Tüketimi (DLQ + Idempotency)"| NS
+    AIS -->|"Grounded Prompt"| Gemini
 
     BS --- BookDB
+    BS --- Redis
     BRS --- BorrowDB
     MS --- MemberDB
     NS --- NotifDB
+    AIS --- AIDB
 
     GW -.->|"Kayıt ve Adres Çözümleme"| Eureka
     BS -.->|"Kayıt"| Eureka
@@ -100,19 +113,21 @@ flowchart TB
 
 ## 🛠️ 2. Kullanılan Teknolojiler
 
-* **Backend Dili ve Çatısı:** Java 21, Spring Boot `4.1.1`, Spring Cloud `2025.1.3`
+* **Backend (Java):** Java 21, Spring Boot `4.1.1`, Spring Cloud `2025.1.3`
   * **Servis Keşfi:** Spring Cloud Netflix Eureka (`Server` & `Client`)
-  * **API Ağ Geçidi:** Spring Cloud Gateway Server (`WebFlux`)
+  * **API Ağ Geçidi:** Spring Cloud Gateway Server (`WebFlux`) + `RateLimitWebFilter`
   * **Servisler Arası İletişim:** Spring Cloud OpenFeign + Spring Cloud LoadBalancer
   * **Dayanıklılık (Fault Tolerance):** Spring Cloud CircuitBreaker (`Resilience4j` CircuitBreaker & TimeLimiter)
+  * **Güvenlik:** HS256 JWT + Refresh Token + `BCrypt` (`spring-security-crypto`)
+* **AI / RAG Mikroservisi (Python):** Python 3.11, **FastAPI**, `uvicorn`, `httpx`, `psycopg`, **`pgvector`**, **`sentence-transformers`** (`paraphrase-multilingual-MiniLM-L12-v2`, 384 boyut), **Google Gemini API**
 * **Veri Erişimi ve Migrasyon:** Spring Data JPA (Hibernate, `ddl-auto=validate`, `open-in-view=false`), **Liquibase** (`db.changelog-master.yaml`)
-* **Veritabanı:** **PostgreSQL 16** (`postgres:16-alpine`, servis başına 4 izole veritabanı). *H2 (`com.h2database:h2`) üretimde kullanılmaz; yalnızca `<scope>test</scope>` altında test izolasyonu içindir.*
-* **Mesajlaşma (Event-Driven):** **RabbitMQ 4** (`spring-boot-starter-amqp`, `JacksonJsonMessageConverter`)
+* **Veritabanı & Önbellek:** **PostgreSQL 16 + `pgvector`** (`pgvector/pgvector:pg16`, servis başına 5 izole veritabanı) ve **Redis 7** (`redis:7-alpine`, `spring-boot-starter-data-redis` & `spring-boot-starter-data-redis-reactive`). *H2 (`com.h2database:h2`) üretimde kullanılmaz; yalnızca `<scope>test</scope>` altında test izolasyonu içindir.*
+* **Mesajlaşma (Event-Driven):** **RabbitMQ 4** (`spring-boot-starter-amqp`, `JacksonJsonMessageConverter`) + **Transactional Outbox** (`outbox_events`)
 * **JSON (Spring Boot 4 / Jackson 3):** `tools.jackson.*` (`ObjectMapper`)
 * **Önyüz (Frontend):** React `19.1`, Vite `6.3`, `lucide-react`, Nginx (`nginx:alpine`)
-* **Doğrulama ve API Dokümantasyonu:** Jakarta Bean Validation, Springdoc OpenAPI `3.1.1` (Swagger UI)
-* **Test ve Gözlemlenebilirlik:** JUnit 5, Mockito, `@DataJpaTest`, `@WebMvcTest`, `@LiquibaseTest`, Spring Boot Actuator, SLF4J MDC (`X-Correlation-Id`)
-* **Derleme ve Konteynerleştirme:** Apache Maven (kök aggregator `pom.xml` + `mvnw`/`mvnw.cmd`), Docker & Docker Compose (`docker-compose.yml` + `docker-compose.dev.yml`)
+* **Doğrulama ve API Dokümantasyonu:** Jakarta Bean Validation, Springdoc OpenAPI `3.1.1` (Swagger UI), FastAPI OpenAPI (`/docs`)
+* **Test ve Gözlemlenebilirlik:** JUnit 5, Mockito, `pytest`, `@DataJpaTest`, `@WebMvcTest`, `@LiquibaseTest`, Spring Boot Actuator, SLF4J MDC (`X-Correlation-Id`)
+* **Derleme ve Konteynerleştirme:** Apache Maven (kök aggregator `pom.xml` + `mvnw`/`mvnw.cmd`), Docker & Docker Compose (`docker-compose.yml` + `docker-compose.dev.yml`), **`non-root` konteynerler** ve **`server.shutdown=graceful`**
 
 ---
 
@@ -129,40 +144,50 @@ flowchart TB
   * `/api/borrowings/**`, `/api/reservations/**` → `lb://borrowing-service`
   * `/api/members/**` → `lb://member-service`
   * `/api/notifications/**` → `lb://notification-service`
+  * `/api/ai/**` → `${AI_SERVICE_URI:http://localhost:8085}` (`ai-service`)
   * `/internal/**` için **bilerek rota tanımlanmamıştır** (dışarıdan `404` döner).
+* **Kimlik Doğrulama & Hız Sınırı:** `AuthController` (`/api/auth/login`, `/register`, `/refresh`, `/me`) `GatewayAuthClient` ile `member-service` `/internal/auth/**` uçlarından BCrypt doğrulama yapar. `RateLimitWebFilter` ise IP bazlı **Redis atomik Lua** (Redis yoksa otomatik bellek-içi fallback) hız sınırı uygular (`auth: 10/dk`, `api: 120/dk`).
 * **Varsayılan Filtreler:** `PreserveHostHeader` (`201 Created` `Location` başlıklarının `localhost:8080` üretmesi için) ve `DedupeResponseHeader=X-Correlation-Id RETAIN_FIRST` (yanıtta çift `X-Correlation-Id` oluşmasını önlemek için).
 * **CORS:** `http://localhost:*` için `GET, POST, PUT, DELETE, OPTIONS` ve `exposed-headers: [X-Correlation-Id, X-Total-Count, X-Total-Pages, Location]` tanımlıdır.
 
 ### 3.3. `book-service` (Kitap Servisi) — Port: `8081` (`bookdb`)
-* **`BookController` (`/api/books`):** Kitap ekleme (`201 Created + Location`), başlık/yazar/kategori bazlı büyük-küçük harf duyarsız arama + sayfalama (`X-Total-Count`, `X-Total-Pages`), tekil okuma, güncelleme ve ödünçte kopyası yoksa silme (`204 No Content`).
-* **`InternalBookController` (`/internal/books`):** `GET /{id}`, `PUT /{id}/decrease-stock`, `PUT /{id}/increase-stock` uçlarını sunar; `X-Internal-Secret` doğrulaması zorunludur.
-* **`DataSeeder`:** Boş veritabanıyla ilk açılışta 6 örnek Türkçe/İngilizce kitap yükler (*Suç ve Ceza*, *1984*, *Kürk Mantolu Madonna*, *Simyacı*, *Clean Code*, *Sapiens*).
+* **`BookController` (`/api/books`):** Kitap ekleme (`201 Created + Location`), başlık/yazar/kategori bazlı büyük-küçük harf duyarsız arama + sayfalama (`X-Total-Count`, `X-Total-Pages`), tekrarsız kategori listesi (`GET /api/books/categories`), envanter özeti (`GET /api/books/summary`), tekil okuma, güncelleme ve ödünçte kopyası yoksa silme (`204 No Content`).
+* **Redis Cache-Aside (`RedisCacheConfig`):** `books:byId` (`300 sn`), `books:search` (`120 sn`) ve `books:categories` (`120 sn`) önbellekleri JSON serileştirme (`JacksonJsonRedisSerializer`) kullanır; ekleme/güncelleme/silme/stok değişimlerinde `@CacheEvict` ile temizlenir. Redis kesintisinde `CacheErrorHandler` hatayı loglayıp PostgreSQL'den devam eder.
+* **`InternalBookController` (`/internal/books`):** `GET /internal/books` (AI indeks senkronizasyonu), `GET /{id}`, `PUT /{id}/decrease-stock`, `PUT /{id}/increase-stock` uçlarını sunar; `X-Internal-Secret` doğrulaması zorunludur.
+* **`DataSeeder`:** ISBN bazlı idempotent kontrol ile 56 kitaplık Türkçe/İngilizce başlangıç kataloğu yükler.
 * **Liquibase:** `001-create-books-table.yaml` ve `002-add-books-indexes.yaml`.
 
 ### 3.4. `borrowing-service` (Ödünç Alma ve Rezervasyon Servisi) — Port: `8082` (`borrowingdb`)
-* **`BorrowingController` (`/api/borrowings`):** Ödünç alma (`POST`), süre uzatma (`PUT /{id}/renew`), iade (`PUT /{id}/return`), gecikme cezası ödeme onayı (`PUT /{id}/pay-fee`), listeleme/filtreleme (`GET ?status=&memberId=`, yazma yan etkisi yok) ve tekil kayıt okuma (`GET /{id}`).
-* **`ReservationController` (`/api/reservations`):** Stoğu tükenmiş kitap için FIFO sıraya girme (`POST ?bookId=&memberId=`), filtreli listeleme (`GET ?status=&memberId=&bookId=`) ve rezervasyon iptali (`PUT /{id}/cancel`).
+* **`BorrowingController` (`/api/borrowings`):** Ödünç alma (`POST`), süre uzatma (`PUT /{id}/renew`), iade (`PUT /{id}/return`), gecikme cezası ödeme onayı (`PUT /{id}/pay-fee`), sayfalı listeleme/filtreleme (`GET ?status=&memberId=&page=&size=`, yazma yan etkisi yok) ve tekil kayıt okuma (`GET /{id}`).
+* **`ReservationController` (`/api/reservations`):** Stoğu tükenmiş kitap için FIFO sıraya girme (`POST ?bookId=&memberId=`), sayfalı listeleme (`GET ?status=&memberId=&bookId=&page=&size=`) ve rezervasyon iptali (`PUT /{id}/cancel`).
+* **Transactional Outbox (`outbox_events` + `OutboxRelay`):** Ödünç/rezervasyon kayıtlarıyla aynı veritabanı transaction'ında olayı `outbox_events` tablosuna yazar; `OutboxRelay` hem commit sonrası anlık hem de periyodik (`5 sn`) üstel beklemeyle RabbitMQ'ya iletir.
 * **`InternalBorrowingController` (`/internal/borrowings`):** `GET /member/{memberId}/has-active` ucuyla `member-service`'e üyenin aktif/gecikmiş ödüncü veya ödenmemiş cezası olup olmadığını (`MemberBorrowingStatusDto`) döner; `X-Internal-Secret` ile korunur.
 * **Zamanlanmış Görevler (`@Scheduled(fixedRate = 60000)`):**
-  * `BorrowingService.markOverdueBorrowings()`: Teslim tarihi geçmiş kayıtları `OVERDUE` işaretler, `daily-late-fee` (`5.0 TL/gün`) hesaplar ve `BOOK_OVERDUE` olayı yayınlar.
+  * `BorrowingService.markOverdueBorrowings()`: Teslim tarihi geçmiş kayıtları `OVERDUE` işaretler, `daily-late-fee` (`5.0 TL/gün`) hesaplar ve `BOOK_OVERDUE` olayını outbox'a yazar.
   * `ReservationService.expireNotifiedReservations()`: Bildirim sonrası 48 saat dolan `NOTIFIED` rezervasyonları `EXPIRED` yapıp sıradaki üyeye geçer.
-* **Liquibase:** `001-create-borrowing-tables.yaml`, `002-sync-legacy-columns.yaml`, `003-add-borrowing-indexes.yaml`.
+* **Liquibase:** `001-create-borrowing-tables.yaml`, `002-sync-legacy-columns.yaml`, `003-add-borrowing-indexes.yaml`, `004-create-outbox-events-table.yaml`.
 
 ### 3.5. `member-service` (Üye Servisi) — Port: `8083` (`memberdb`)
-* **`MemberController` (`/api/members`):** Üye ekleme, listeleme, tekil okuma, güncelleme, durum değiştirme (`PUT /{id}/status?status=ACTIVE|SUSPENDED`) ve silme (`DELETE /{id}`).
+* **`MemberController` (`/api/members`):** Üye ekleme, sayfalı listeleme (`?page=&size=`), tekil okuma, güncelleme, durum değiştirme (`PUT /{id}/status?status=ACTIVE|SUSPENDED`) ve silme (`DELETE /{id}`).
+* **`InternalAuthController` (`/internal/auth`):** `/verify` ve `/register` uçlarıyla `api-gateway` için veritabanı + **BCrypt** tabanlı kimlik doğrulama ve yeni üye kaydı sağlar (`X-Internal-Secret` korumalı).
 * **Servisler Arası Silme Koruması:** `MemberService.deleteMember(id)`, silmeden önce `BorrowingClient` üzerinden `borrowing-service`'i sorgular; aktif ödünç veya ödenmemiş gecikme cezası varsa `409 Conflict`, `borrowing-service` erişilemezse fail-safe `503 Service Unavailable` döner.
-* **`DataSeeder`:** Boş veritabanında demo hesaplarla (`member1` → ID `1`, `member2` → ID `2`) eşleşen 3 örnek üye oluşturur (*Ahmet Yılmaz*, *Ayşe Demir*, *Mehmet Kaya*).
-* **Liquibase:** `001-create-members-table.yaml`, `002-add-members-indexes.yaml`.
+* **`DataSeeder`:** Boş veritabanında demo hesaplarla (`admin`, `librarian`, `member1` → ID `1`, `member2` → ID `2`) eşleşen kullanıcı ve üye kayıtlarını BCrypt şifre hash'iyle oluşturur.
+* **Liquibase:** `001-create-members-table.yaml`, `002-add-members-indexes.yaml`, `003-create-users-table.yaml`.
 
 ### 3.6. `notification-service` (Bildirim Servisi) — Port: `8084` (`notificationdb`)
 * **`BorrowingEventListener`:** `kutuphane.notification.queue` kuyruğundan `BOOK_BORROWED`, `BOOK_RETURNED`, `BOOK_OVERDUE` ve `BOOK_AVAILABLE` olaylarını dinler; olay içindeki `correlationId` değerini SLF4J `MDC`'ye yazar (`try/finally`).
-* **`NotificationController` (`/api/notifications`):** Bildirimleri listeler (`GET ?memberId=&unreadOnly=true`) ve okundu olarak işaretler (`PUT /{id}/read`).
+* **`NotificationController` (`/api/notifications`):** Bildirimleri sayfalı listeler (`GET ?memberId=&unreadOnly=true&page=&size=`) ve okundu olarak işaretler (`PUT /{id}/read`).
 * **Liquibase:** `001-create-notifications-table.yaml`, `002-add-notifications-indexes.yaml`, `003-add-notification-event-id.yaml`.
 
-### 3.7. `frontend` (React 19 + Vite 6 + Nginx) — Port: `5173`
-* 6 sekmeli modern tek sayfa uygulaması (`DashboardTab`, `BooksTab`, `BorrowingsTab`, `ReservationsTab`, `MembersTab`, `NotificationsTab`) + `LoginModal`.
+### 3.7. `ai-service` (Python FastAPI RAG Servisi) — Port: `8085` (`aidb`)
+* **`POST /api/ai/ask` & `GET /api/ai/status`:** Misafirler ve tüm roller için açıktır. Soruyu `paraphrase-multilingual-MiniLM-L12-v2` (384 boyut) ile embedding'e çevirir, `aidb` (`pgvector`) üzerinden en benzer kitapları bulur (`SIMILARITY_THRESHOLD=0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve kurallı prompt ile **Google Gemini API**'den (`GEMINI_API_KEY` yoksa veya kota dolarsa otomatik Türkçe özet fallback) cevap üretir.
+* **`POST /api/ai/sync`:** Yalnızca `ADMIN` ve `LIBRARIAN` yetkisindedir; `book-service` `/internal/books` ucundan tüm kataloğu çekip `book_embeddings` tablosunu tek transaction'da günceller.
+* **Güvenlik ve İzlenebilirlik:** `GET /health` hariç `/api/**` yollarında sabit-zamanlı `X-Gateway-Secret` kontrolü ve `X-Correlation-Id` middleware içerir.
+
+### 3.8. `frontend` (React 19 + Vite 6 + Nginx) — Port: `5173`
+* 7 sekmeli modern tek sayfa uygulaması (`DashboardTab`, `BooksTab`, `BorrowingsTab`, `ReservationsTab`, `MembersTab`, `NotificationsTab`, **`AiAssistantTab`**) + `LoginModal` (giriş + kayıt ol).
 * Tüm API çağrıları `frontend/src/api/client.js` üzerinden göreli `/api/...` yollarına gider (`nginx.conf` Docker'da `/api/` yolunu `api-gateway:8080`'e, `vite.config.js` yerelde `http://localhost:8080`'e proxy'ler).
-* Canlı **X-Correlation-Id** istek izleme paneli içerir; `MEMBER` rolü için `durationDays` ve yönetim sekmeleri arayüzde gizlenir.
+* Canlı **X-Correlation-Id** istek izleme paneli ve otomatik token yenileme (`refresh`) desteği içerir; `MEMBER` rolü için `durationDays` ve yönetim işlemleri arayüzde gizlenir.
 
 ---
 
@@ -171,23 +196,25 @@ flowchart TB
 ### 4.1. Ortam Değişkenleri ve Sıfır Hardcoded Secret (`.env` / `.env.example`)
 * Üretim Java kodu, `application.yml/properties` ve `docker-compose.yml` dosyalarında **sabit şifre, secret veya fallback değeri (`:varsayilan`) bulunmaz**.
 * Tüm gizli anahtarlar kök dizindeki `.env` dosyasından okunur (`.env` `.gitignore` içindedir ve asla commit edilmez). Şablon olarak `.env.example` kullanılır:
-  * `JWT_SECRET` (en az 32 karakter HS256 anahtarı) ve `JWT_EXPIRATION_SECONDS` (varsayılan `3600`)
+  * `JWT_SECRET` (en az 32 karakter HS256 anahtarı), `JWT_EXPIRATION_SECONDS` (`3600`) ve `JWT_REFRESH_EXPIRATION_SECONDS` (`604800`)
+  * `RATE_LIMIT_AUTH_PER_MINUTE` (`10`), `RATE_LIMIT_API_PER_MINUTE` (`120`), `RATE_LIMIT_REDIS_ENABLED` (`true`)
   * `GATEWAY_SECRET` (`api-gateway` → arka plan servisleri doğrulaması)
   * `INTERNAL_API_SECRET` (`/internal/**` ve Feign iç servis doğrulaması)
   * `DEMO_ADMIN_PASSWORD`, `DEMO_LIBRARIAN_PASSWORD`, `DEMO_MEMBER1_PASSWORD`, `DEMO_MEMBER2_PASSWORD`
-  * `POSTGRES_USER`, `POSTGRES_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASS`
+  * `POSTGRES_USER`, `POSTGRES_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASS`, `REDIS_HOST`, `REDIS_PORT`
+  * `GEMINI_API_KEY` *(isteğe bağlı, ücretsiz Google AI Studio anahtarı)* ve `GEMINI_MODEL` (`gemini-2.5-flash`)
 
 ### 4.2. Merkezi JWT Doğrulama, RBAC ve Header Spoofing Koruması
-* `AuthController` (`/api/auth/login`, `/api/auth/me`) ve `JwtService` (standart JDK `HmacSHA256` ile RFC 7519 HS256 JWT; şifre ve imza karşılaştırmalarında sabit-zamanlı `MessageDigest.isEqual` kullanılır).
+* `AuthController` (`/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/api/auth/me`) ve `JwtService` (standart JDK `HmacSHA256` ile RFC 7519 HS256 access/refresh JWT; şifre ve imza karşılaştırmalarında `BCrypt` ve sabit-zamanlı `MessageDigest.isEqual` kullanılır).
 * `JwtAuthGatewayFilter`:
   * `OPTIONS`, `/api/auth/**` ve `/actuator/**` istekleri token olmadan geçer.
-  * `GET /api/books` ve `GET /api/books/**` herkese açıktır; ancak Gateway yine de sahte başlıkları temizleyip `X-Gateway-Secret` ekler.
-  * Diğer tüm `/api/**` uçları için `Authorization: Bearer <TOKEN>` zorunludur (`401 Unauthorized`).
+  * Katalog okuma (`GET /api/books`, `GET /api/books/**`) ve AI Asistan soru/durum uçları (`POST /api/ai/ask`, `GET /api/ai/status`) herkese açıktır; ancak Gateway yine de sahte başlıkları temizleyip `X-Gateway-Secret` ekler.
+  * Diğer tüm `/api/**` uçları (ve `POST /api/ai/sync`) için `Authorization: Bearer <TOKEN>` zorunludur (`401 Unauthorized`).
   * İstemciden gelebilecek sahte `X-Auth-User`, `X-Auth-Role`, `X-Auth-Member-Id`, `X-Gateway-Secret` ve `X-Internal-Secret` başlıkları downstream'e geçmeden önce **`stripSpoofedHeaders`** ile temizlenir.
 * **Rol ve IDOR Koruması:**
-  * `ADMIN` ve `LIBRARIAN`: Tüm kitap, üye, ödünç, ceza ödeme, rezervasyon ve bildirim işlemlerine yetkilidir.
+  * `ADMIN` ve `LIBRARIAN`: Tüm kitap, üye, ödünç, ceza ödeme, rezervasyon, bildirim ve AI indeks güncelleme (`POST /api/ai/sync`) işlemlerine yetkilidir.
   * `MEMBER`:
-    * Kitap envanterini değiştiremez (`POST`/`PUT`/`DELETE /api/books/**` → `403`).
+    * Kitap envanterini değiştiremez (`POST`/`PUT`/`DELETE /api/books/**` → `403`) ve AI indeksini güncelleyemez (`POST /api/ai/sync` → `403`).
     * Üye işlemlerinde yalnızca kendi profilini (`GET /api/members/{kendiMemberId}`) görebilir.
     * Ödünç (`GET`/`POST /api/borrowings`), rezervasyon (`GET`/`POST /api/reservations`) ve bildirim (`GET /api/notifications`) listeleme/oluşturma çağrılarında yalnızca kendi `memberId`'sini gönderebilir; `durationDays` parametresi ve `PUT /api/borrowings/{id}/pay-fee` yalnızca `ADMIN`/`LIBRARIAN` yetkisindedir.
     * Tekil `/{id}` işlemlerinde (`return`, `renew`, `getBorrowingById`, `reservations/{id}/cancel`, `notifications/{id}/read`) ilgili servis de `X-Auth-Role` + `X-Auth-Member-Id` başlıklarını doğrulayarak IDOR'u engeller (`403 Forbidden`).
@@ -203,8 +230,8 @@ flowchart TB
 * Tüm hata yanıtları (`ErrorResponse` ve Gateway hata JSON'ları) `correlationId` alanını içerir.
 
 ### 4.5. Üretim (`docker-compose.yml`) vs Geliştirme (`docker-compose.dev.yml`) Ağ İzolasyonu
-* **`docker-compose.yml` (Üretim Varsayılanı):** Dış dünyaya yalnızca `frontend` (`5173:80`), `api-gateway` (`8080:8080`), `discovery-server` (`8761:8761`) ve `rabbitmq` yönetim paneli (`15672:15672`) açılır. İç servis portları (`8081–8084`, PostgreSQL `5432`, RabbitMQ AMQP `5672`) dışa kapalıdır.
-* **`docker-compose.dev.yml` (Yerel Geliştirme Eklentisi):** `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` ile başlatıldığında `5432`, `5672` ve `8081–8084` portları Swagger UI / Actuator / yerel DB incelemesi için **yalnızca `127.0.0.1` arayüzüne** açılır.
+* **`docker-compose.yml` (Üretim Varsayılanı):** Dış dünyaya yalnızca `frontend` (`5173:80`) ve `api-gateway` (`8080:8080`) açılır. Eureka (`8761`), RabbitMQ yönetimi (`15672`), iç servis portları (`8081–8085`), PostgreSQL (`5432`), Redis (`6379`) ve RabbitMQ AMQP (`5672`) dışa kapalıdır. Tüm servis konteynerleri **`non-root` (`app`)** kullanıcısıyla çalışır ve `server.shutdown=graceful` etkindir.
+* **`docker-compose.dev.yml` (Yerel Geliştirme Eklentisi):** `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` ile başlatıldığında `8761`, `15672`, `5432`, `5672`, `6379` ve `8081–8085` portları Swagger UI / Eureka / RabbitMQ / Redis / DB incelemesi için **yalnızca `127.0.0.1` arayüzüne** açılır.
 
 ---
 
@@ -244,10 +271,18 @@ Etkilenen satır sayısı `0` ise `OutOfStockException` (`409 Conflict`) fırlat
 * **Öncelik Koruması:** `BorrowingService.borrowBook` aşamasında `NOTIFIED` rezervasyon sayısı kadar stok korunur (`stock <= notifiedCount` ise rezervasyonu olmayan başka bir üye kitabı ödünç alamaz → `409`).
 * Rezervasyon sahibi kitabı ödünç aldığında rezervasyon `FULFILLED` olur; iptal ederse (`CANCELLED`) veya `@Scheduled` kontrolünde 48 saat dolarsa (`EXPIRED`), sıra otomatik olarak bir sonraki `WAITING` üyeye geçer.
 
-### 7. Asenkron Bildirimler: RabbitMQ `Retry + DLQ` ve `eventId` Idempotency
+### 7. Asenkron Bildirimler: Transactional Outbox, RabbitMQ `Retry + DLQ` ve `eventId` Idempotency
+* **Transactional Outbox:** `borrowing-service` ödünç/rezervasyon kaydını yazarken aynı DB transaction'ında `outbox_events` tablosuna `PENDING` olay kaydı ekler (`OutboxEventService`). `OutboxRelay` hem commit sonrası anlık hem de periyodik taramayla RabbitMQ'ya iletir; böylece dual-write/olay kaybı engellenir.
 * **Topoloji:** `kutuphane.borrowing.exchange` (`TopicExchange`) → `borrowing.#` → `kutuphane.notification.queue` (durable).
 * **Yeniden Deneme & DLQ:** İşlenemeyen mesajlar `notification-service` üzerinde üstel bekleme ile **3 kez** (`1s → 2s → 4s`, `spring.rabbitmq.listener.simple.retry.max-retries=3`) tekrar denenir; başarısız kalırsa `default-requeue-rejected=false` ile `kutuphane.notification.dlx` (`notification.dead`) üzerinden **`kutuphane.notification.dlq`** kuyruğuna yönlendirilir.
 * **`eventId` + `schemaVersion` Idempotency:** `BorrowingEvent` her olayda `UUID` formatında tekil `eventId` ve `schemaVersion = 1` taşır. `notifications.event_id` sütunu `uk_notifications_event_id` unique kısıtıyla korunur; `NotificationService.createFromEvent` hem ön kontrol hem eşzamanlı `DataIntegrityViolationException` yakalamasıyla yinelenen teslimatlarda ikinci bildirim oluşturulmasını (ve mesajın DLQ'ya düşmesini) engeller.
+
+### 8. Redis Cache-Aside & Dağıtık Rate Limiting
+* **Cache-Aside (`book-service`):** `books:byId`, `books:search` ve `books:categories` önbellekleri `@Cacheable` ile RAM'den hızlı servis edilir; yazma/stok metotlarında `@CacheEvict` ile geçersiz kılınır (`cache invalidation`). Redis erişilemezse `CacheErrorHandler` veritabanından kesintisiz devam ettirir.
+* **Dağıtık Rate Limiting (`api-gateway`):** `RateLimitWebFilter`, Redis üzerinde atomik Lua scripti (`INCR` + `EXPIRE` + `TTL`, 500 ms timeout) ile IP başına istek sınırı uygular (`429 Too Many Requests` + `Retry-After`); Redis geçici olarak erişilemezse bellek-içi sayaca düşer.
+
+### 9. Polyglot RAG (`ai-service` + `pgvector` + Gemini API)
+* **Anlamsal Arama & Canlı Stok Grounding:** `ai-service` (`Python / FastAPI`) soruları `paraphrase-multilingual-MiniLM-L12-v2` ile 384 boyutlu vektöre çevirir, `aidb` (`pgvector`) üzerinde kosinüs uzaklığı (`<=>`) ile en yakın kitapları bulur (`threshold >= 0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve yalnızca bu gerçek kayıtlara dayalı prompt ile **Gemini API**'den (anahtar/kota yoksa güvenli Türkçe özet fallback) cevap üretir.
 
 ---
 
@@ -330,7 +365,7 @@ kutuphane-mikroservis/
 ├── .github/workflows/
 │   └── ci.yml                               # Java 21 Maven testleri + Frontend Node 22 build CI
 ├── docker/postgres/
-│   └── init-databases.sql                   # PostgreSQL içinde memberdb, borrowingdb, notificationdb oluşturur
+│   └── init-databases.sql                   # PostgreSQL içinde memberdb, borrowingdb, notificationdb, aidb (+ pgvector) oluşturur
 ├── discovery-server/                        # Eureka Server (Port: 8761)
 │   ├── src/main/java/com/kutuphane/discoveryserver/DiscoveryServerApplication.java
 │   ├── src/main/resources/application.properties
@@ -339,16 +374,16 @@ kutuphane-mikroservis/
 ├── api-gateway/                             # Spring Cloud Gateway WebFlux (Port: 8080)
 │   ├── src/main/java/com/kutuphane/apigateway/
 │   │   ├── config/CorrelationIdWebFilter.java
-│   │   ├── security/ (AuthController, JwtAuthGatewayFilter, JwtService, JwtUser, InvalidTokenException)
+│   │   ├── security/ (AuthController, GatewayAuthClient, JwtAuthGatewayFilter, JwtService, JwtUser, RateLimitWebFilter, InvalidTokenException)
 │   │   └── ApiGatewayApplication.java
 │   ├── src/main/resources/application.yml
 │   ├── Dockerfile
 │   └── pom.xml
 ├── book-service/                            # Kitap Mikroservisi (Port: 8081, bookdb)
 │   ├── src/main/java/com/kutuphane/bookservice/
-│   │   ├── config/ (CorrelationIdFilter, DataSeeder, GatewaySecretFilter)
+│   │   ├── config/ (CorrelationIdFilter, DataSeeder, GatewaySecretFilter, RedisCacheConfig)
 │   │   ├── controller/ (BookController, InternalBookController)
-│   │   ├── dto/ (BookRequest, BookResponse)
+│   │   ├── dto/ (BookRequest, BookResponse, BookPageResponse, BookSummaryResponse)
 │   │   ├── entity/Book.java
 │   │   ├── exception/ (ErrorResponse, GlobalExceptionHandler, Book*, DuplicateIsbn*, OutOfStock*, InternalAccessDenied*)
 │   │   ├── repository/BookRepository.java
@@ -367,28 +402,29 @@ kutuphane-mikroservis/
 │   │   ├── dto/ (BookDto, MemberDto, BorrowingResponse, ReservationResponse, MemberBorrowingStatusDto)
 │   │   ├── entity/ (Borrowing, BorrowingStatus, Reservation, ReservationStatus)
 │   │   ├── event/ (BorrowingEvent, BorrowingEventPublisher, BorrowingEventType)
+│   │   ├── outbox/ (OutboxEvent, OutboxEventRepository, OutboxEventService, OutboxEventStatus, OutboxRelay)
 │   │   ├── exception/ (ErrorResponse, GlobalExceptionHandler, ...)
 │   │   ├── repository/ (BorrowingRepository, ReservationRepository)
 │   │   ├── service/ (BorrowingService, ReservationService)
 │   │   └── BorrowingServiceApplication.java
 │   ├── src/main/resources/
-│   │   ├── db/changelog/ (db.changelog-master.yaml, changes/001..003)
+│   │   ├── db/changelog/ (db.changelog-master.yaml, changes/001..004)
 │   │   └── application.properties
 │   ├── Dockerfile
 │   └── pom.xml
 ├── member-service/                          # Üye Mikroservisi (Port: 8083, memberdb)
 │   ├── src/main/java/com/kutuphane/memberservice/
 │   │   ├── client/ (BorrowingClient, BorrowingClientFallbackFactory, InternalAuthFeignInterceptor)
-│   │   ├── config/ (CorrelationIdFilter, DataSeeder, GatewaySecretFilter, ResilienceConfig)
-│   │   ├── controller/MemberController.java
-│   │   ├── dto/ (MemberRequest, MemberResponse, MemberBorrowingStatusDto)
-│   │   ├── entity/ (Member, MemberStatus)
-│   │   ├── exception/ (ErrorResponse, GlobalExceptionHandler, Member*, DuplicateEmail*, BorrowingServiceUnavailable*)
-│   │   ├── repository/MemberRepository.java
-│   │   ├── service/MemberService.java
+│   │   ├── config/ (CorrelationIdFilter, DataSeeder, GatewaySecretFilter, ResilienceConfig, SecurityCryptoConfig)
+│   │   ├── controller/ (MemberController, InternalAuthController)
+│   │   ├── dto/ (AuthRegisterRequest, AuthUserDto, AuthVerifyRequest, MemberRequest, MemberResponse, MemberBorrowingStatusDto)
+│   │   ├── entity/ (Member, MemberStatus, UserAccount, UserRole)
+│   │   ├── exception/ (ErrorResponse, GlobalExceptionHandler, Member*, DuplicateEmail*, BorrowingServiceUnavailable*, ...)
+│   │   ├── repository/ (MemberRepository, UserAccountRepository)
+│   │   ├── service/ (AuthService, MemberService)
 │   │   └── MemberServiceApplication.java
 │   ├── src/main/resources/
-│   │   ├── db/changelog/ (db.changelog-master.yaml, changes/001..002)
+│   │   ├── db/changelog/ (db.changelog-master.yaml, changes/001..003)
 │   │   └── application.properties
 │   ├── Dockerfile
 │   └── pom.xml
@@ -408,10 +444,15 @@ kutuphane-mikroservis/
 │   │   └── application.properties
 │   ├── Dockerfile
 │   └── pom.xml
+├── ai-service/                              # Python FastAPI RAG Servisi (Port: 8085, aidb + pgvector)
+│   ├── app/ (config.py, embedding.py, llm.py, main.py, repository.py, service.py)
+│   ├── tests/test_ai_service.py
+│   ├── Dockerfile
+│   └── requirements.txt
 ├── frontend/                                # React 19 + Vite 6 + Nginx Arayüzü (Port: 5173)
 │   ├── src/
 │   │   ├── api/client.js
-│   │   ├── components/ (BooksTab, BorrowingsTab, DashboardTab, LoginModal, MembersTab, NotificationsTab, ReservationsTab)
+│   │   ├── components/ (AiAssistantTab, BooksTab, BorrowingsTab, DashboardTab, LoginModal, MembersTab, NotificationsTab, ReservationsTab)
 │   │   ├── styles/app.css
 │   │   ├── App.jsx
 │   │   └── main.jsx
@@ -434,6 +475,7 @@ kutuphane-mikroservis/
 * **Java 21 (JDK 21)** (`java -version`). Maven Wrapper (`mvnw` / `mvnw.cmd`) projede mevcuttur.
 * **Docker Desktop** *(Docker Compose ile çalıştırma için)*.
 * **Node.js 22** *(yalnızca frontend'i Docker dışında yerelde çalıştırmak veya derlemek için)*.
+* **Python 3.11+** *(yalnızca `ai-service`'i Docker dışında yerelde çalıştırmak veya `pytest` koşmak için)*.
 
 ### 1. Ortam Değişkenlerini (`.env`) Hazırlayın
 İlk çalıştırmadan önce `.env.example` dosyasını `.env` adıyla kopyalayıp tüm `degistir-...` alanlarını kendi değerlerinizle doldurun (`JWT_SECRET` en az 32 karakter olmalıdır):
@@ -451,14 +493,14 @@ Backend `Dockerfile`'ları derlenmiş `target/*.jar` dosyalarını kopyaladığ�
 docker compose up --build
 ```
 
-> **Geliştirme Modu (İç Servis Portlarıyla Birlikte):** Swagger UI (`8081–8084`), PostgreSQL (`5432`) ve RabbitMQ AMQP (`5672`) portlarına yalnızca `127.0.0.1` üzerinden erişmek için:
+> **Geliştirme Modu (İç Servis Portlarıyla Birlikte):** Eureka (`8761`), RabbitMQ yönetimi (`15672`), Swagger UI (`8081–8085`), PostgreSQL (`5432`), Redis (`6379`) ve RabbitMQ AMQP (`5672`) portlarına yalnızca `127.0.0.1` üzerinden erişmek için:
 > ```powershell
 > docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 > ```
 > *(Kapatmak için `Ctrl + C` veya `docker compose down`.)*
 
 ### ⚙️ Seçenek B: Yerelde Elle Çalıştırma Sırası
-Yerel ortamda PostgreSQL 16 (içinde `bookdb`, `memberdb`, `borrowingdb`, `notificationdb` oluşturulmuş) ve RabbitMQ 4 çalışıyor olmalı, kök dizinde `.env` bulunmalıdır.
+Yerel ortamda PostgreSQL 16 + `pgvector` (içinde `bookdb`, `memberdb`, `borrowingdb`, `notificationdb`, `aidb` oluşturulmuş), Redis 7 ve RabbitMQ 4 çalışıyor olmalı, kök dizinde `.env` bulunmalıdır.
 
 1. **`discovery-server` (`8761`):**
    ```powershell
@@ -489,9 +531,13 @@ Yerel ortamda PostgreSQL 16 (içinde `bookdb`, `memberdb`, `borrowingdb`, `notif
 > Tüm servisler açıldığında `http://localhost:8761` Eureka panelinde **`API-GATEWAY`**, **`BOOK-SERVICE`**, **`BORROWING-SERVICE`**, **`MEMBER-SERVICE`** ve **`NOTIFICATION-SERVICE`** kayıtlarının **`UP`** göründüğünü doğrulayın.
 
 ### 🧪 Test ve Derleme Doğrulaması
-* Tüm 6 Java modülünün testlerini çalıştırma (`.env` gerektirmez; test profilleri H2 PostgreSQL modu kullanır):
+* Tüm 6 Java modülünün testlerini çalıştırma (`.env` gerektirmez; test profilleri H2 PostgreSQL modu ve bellek-içi cache kullanır):
   ```powershell
   .\mvnw.cmd test
+  ```
+* `ai-service` (Python FastAPI) birim/API testlerini çalıştırma:
+  ```powershell
+  pytest ai-service/tests/test_ai_service.py
   ```
 * Frontend üretim derlemesini doğrulama:
   ```powershell
@@ -523,7 +569,18 @@ curl -X POST http://localhost:8080/api/auth/login \
   -d '{"username":"admin","password":"<DEMO_ADMIN_PASSWORD>"}'
 ```
 
-#### 2. Aktif Oturum Bilgisini Al (`GET /api/auth/me`)
+#### 2. Yeni Üye Kaydı (`POST /api/auth/register`) & Token Yenileme (`POST /api/auth/refresh`)
+```bash
+curl -X POST http://localhost:8080/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"yeniuye","password":"Sifre123!","name":"Zeynep Kaya","email":"zeynep@example.com","phone":"05550001122"}'
+
+curl -X POST http://localhost:8080/api/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"<REFRESH_TOKEN>"}'
+```
+
+#### 3. Aktif Oturum Bilgisini Al (`GET /api/auth/me`)
 ```bash
 curl -X GET http://localhost:8080/api/auth/me \
   -H "Authorization: Bearer <TOKEN>"
@@ -556,9 +613,11 @@ curl -X GET "http://localhost:8080/api/books?title=suç&page=0&size=10"
 ```
 *(Yanıt başlıklarında `X-Total-Count` ve `X-Total-Pages` döner; isteğe bağlı `author` ve `category` filtreleri de desteklenir.)*
 
-#### 3. ID'ye Göre Kitap Getir *(Herkese Açık)*
+#### 3. ID'ye Göre Kitap Getir, Kategoriler ve Envanter Özeti *(Herkese Açık)*
 ```bash
 curl -X GET http://localhost:8080/api/books/1
+curl -X GET http://localhost:8080/api/books/categories
+curl -X GET http://localhost:8080/api/books/summary
 ```
 
 #### 4. Kitap Güncelle (`ADMIN` veya `LIBRARIAN`)
@@ -715,16 +774,34 @@ curl -X PUT http://localhost:8080/api/notifications/1/read \
 
 ---
 
+### 🤖 AI Kütüphane Asistanı — RAG (`ai-service`)
+
+```bash
+# 1. Doğal dille kitap sor (Herkese açık — embedding + pgvector + canlı stok + Gemini)
+curl -X POST http://localhost:8080/api/ai/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"İnsanları sürekli izleyen baskıcı bir devlet anlatan kitap var mı?","topK":3}'
+
+# 2. İndeks ve model durumunu gör (Herkese açık)
+curl -X GET http://localhost:8080/api/ai/status
+
+# 3. Kitap kataloğunu pgvector indeksine senkronize et (ADMIN / LIBRARIAN)
+curl -X POST http://localhost:8080/api/ai/sync \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+```
+
+---
+
 ## 🖥️ 10. İzleme, Yönetim ve Dokümantasyon Panelleri
 
 | Panel / Araç | URL | Ek Bilgiler |
 | :--- | :--- | :--- |
-| **Frontend (React UI)** | `http://localhost:5173` | Katalog, ödünç, rezervasyon, üye, bildirim yönetimi ve canlı `X-Correlation-Id` izleyici. |
-| **Eureka Dashboard** | `http://localhost:8761` | Kayıtlı tüm mikroservisleri ve `UP` durumlarını gösterir. |
-| **RabbitMQ Management** | `http://localhost:15672` | Exchange, kuyruk (`kutuphane.notification.queue`) ve DLQ (`kutuphane.notification.dlq`) izleme (`.env` içindeki `RABBITMQ_USER` / `RABBITMQ_PASS`). |
+| **Frontend (React UI)** | `http://localhost:5173` | Katalog, ödünç, rezervasyon, üye, bildirim, **AI Asistan** ve canlı `X-Correlation-Id` izleyici. |
+| **Eureka Dashboard** | `http://localhost:8761` | Kayıtlı Java mikroservislerini ve `UP` durumlarını gösterir *(Docker'da `docker-compose.dev.yml` ile `127.0.0.1`'de açılır)*. |
+| **RabbitMQ Management** | `http://localhost:15672` | Exchange, kuyruk (`kutuphane.notification.queue`) ve DLQ (`kutuphane.notification.dlq`) izleme *(Docker'da `docker-compose.dev.yml` ile açılır)*. |
 | **API Gateway Actuator** | `http://localhost:8080/actuator/health`<br>`http://localhost:8080/actuator/gateway/routes` | Gateway sağlık durumu ve aktif yönlendirme kuralları. |
-| **Servis Sağlık Uçları** | `http://localhost:8081/actuator/health` (`book`)<br>`http://localhost:8082/actuator/health` (`borrowing`)<br>`http://localhost:8083/actuator/health` (`member`)<br>`http://localhost:8084/actuator/health` (`notification`) | PostgreSQL / RabbitMQ bağlantı sağlık detayları *(Docker'da `docker-compose.dev.yml` ile `127.0.0.1`'de açılır)*. |
-| **Swagger UI (OpenAPI)** | `http://localhost:8081/swagger-ui.html` (`book`)<br>`http://localhost:8082/swagger-ui.html` (`borrowing`)<br>`http://localhost:8083/swagger-ui.html` (`member`)<br>`http://localhost:8084/swagger-ui.html` (`notification`) | Her servisin interaktif OpenAPI dokümantasyonu *(Docker'da `docker-compose.dev.yml` ile `127.0.0.1`'de açılır)*. |
+| **Servis Sağlık Uçları** | `http://localhost:8081/actuator/health` (`book`)<br>`http://localhost:8082/actuator/health` (`borrowing`)<br>`http://localhost:8083/actuator/health` (`member`)<br>`http://localhost:8084/actuator/health` (`notification`)<br>`http://localhost:8085/health` (`ai-service`) | PostgreSQL / Redis / RabbitMQ bağlantı sağlık detayları *(Docker'da `docker-compose.dev.yml` ile `127.0.0.1`'de açılır)*. |
+| **Swagger / OpenAPI UI** | `http://localhost:8081/swagger-ui.html` (`book`)<br>`http://localhost:8082/swagger-ui.html` (`borrowing`)<br>`http://localhost:8083/swagger-ui.html` (`member`)<br>`http://localhost:8084/swagger-ui.html` (`notification`)<br>`http://localhost:8085/docs` (`ai-service`) | Her servisin interaktif OpenAPI dokümantasyonu *(Docker'da `docker-compose.dev.yml` ile `127.0.0.1`'de açılır)*. |
 
 ---
 
@@ -749,5 +826,6 @@ curl -X PUT http://localhost:8080/api/notifications/1/read \
 | **`403`** | `Forbidden` | Rol/IDOR yetkisi yetersiz (`BorrowingAccessDeniedException`, `NotificationAccessDeniedException`, `JwtAuthGatewayFilter`), doğrudan iç servise `X-Gateway-Secret` olmadan erişim (`GatewaySecretFilter`) veya `/internal/**` uçlarına `X-Internal-Secret` olmadan erişim (`InternalAccessDeniedException`). |
 | **`404`** | `Not Found` | İstenen kayıt veritabanında bulunamadığında (`BookNotFoundException`, `MemberNotFoundException`, `BorrowingNotFoundException`, `ReservationNotFoundException`, `NotificationNotFoundException`). |
 | **`409`** | `Conflict` | Stok tükenmesi (`OutOfStockException`), çift iade (`BookAlreadyReturnedException`), aynı ISBN/e-posta (`DuplicateIsbnException`, `DuplicateEmailException`), ödünçte kitap/aktif ödünçlü veya borçlu üye silme (`BookInUseException`, `MemberInUseException`), ödünç/ceza/rezervasyon iş kuralı ihlali (`BorrowingRuleViolationException`) veya eşzamanlı güncelleme çakışması (`ObjectOptimisticLockingFailureException`). |
+| **`429`** | `Too Many Requests` | `RateLimitWebFilter` (Redis Lua / bellek fallback) tarafından dakika başına giriş (`10/dk`) veya API (`120/dk`) hız sınırı aşıldığında (`Retry-After` başlığıyla). |
 | **`500`** | `Internal Server Error` | Ödünç/iade kaydı yazılamayıp Saga telafi adımı çalıştırıldığında (`BorrowingFailedException`) veya beklenmeyen sunucu hatalarında. |
 | **`503`** | `Service Unavailable` | `book-service`, `member-service` veya `borrowing-service` kapalı, yavaş veya **Circuit Breaker** açık olduğunda (`BookServiceUnavailableException`, `MemberServiceUnavailableException`, `BorrowingServiceUnavailableException`). |

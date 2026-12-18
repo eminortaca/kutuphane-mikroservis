@@ -1,0 +1,9 @@
+# CI ve hızlı birim testleri için hafif bağımlılık listesi.
+# sentence-transformers / torch yalnızca çalışma zamanında (lazy import) yüklenir;
+# birim testleri sahte embedder kullandığı için bu liste yeterlidir.
+fastapi>=0.115.0,<1.0.0
+httpx>=0.27.0,<1.0.0
+psycopg[binary]>=3.2.0,<4.0.0
+pgvector>=0.3.6,<1.0.0
+pydantic>=2.7.0,<3.0.0
+pytest>=8.0.0,<10.0.0

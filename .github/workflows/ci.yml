@@ -1,4 +1,4 @@
-name: Java CI - Mikroservis Testleri
+name: CI - Mikroservis, AI Servisi ve Frontend Testleri
 
 on:
   push:
@@ -56,3 +56,36 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  ai-service-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kodu indir (Checkout)
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements-test.txt
+
+      - name: AI servisi bağımlılıklarını kur ve testleri çalıştır
+        working-directory: ai-service
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-test.txt
+          python -m pytest -v
+
+  docker-compose-validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kodu indir (Checkout)
+        uses: actions/checkout@v4
+
+      - name: Docker Compose yapılandırmasını doğrula
+        run: |
+          docker compose --env-file .env.example -f docker-compose.yml config --quiet
+          docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.dev.yml config --quiet

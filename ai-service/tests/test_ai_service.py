@@ -1,6 +1,9 @@
+import asyncio
+import httpx
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.llm import GeminiLlmClient, OllamaLlmClient, create_llm_client
 from app.main import create_app
 from app.repository import BookVectorRecord, SimilarBookMatch
 from app.service import RagLibraryService
@@ -50,6 +53,9 @@ class FakeRepository:
 
 
 class FakeLlm:
+    provider_name = "fake"
+    model_name = "fake-llm"
+
     def __init__(self, configured: bool = True, fail: bool = False):
         self._configured = configured
         self._fail = fail
@@ -212,3 +218,98 @@ def test_status_returns_index_and_model_info():
     assert resp.json()["indexedBooks"] == 1
     assert resp.json()["embeddingModel"] == "fake-miniLM-384"
     assert resp.json()["llmConfigured"] is True
+    assert resp.json()["llmProvider"] == "fake"
+    assert resp.json()["llmModel"] == "fake-llm"
+
+
+def test_create_llm_client_selects_ollama_or_gemini():
+    ollama_client = create_llm_client(
+        provider="ollama",
+        gemini_api_key="g-key",
+        gemini_model="gemini-2.5-flash",
+        ollama_base_url="http://localhost:11434/",
+        ollama_model="qwen2.5:3b",
+    )
+    assert isinstance(ollama_client, OllamaLlmClient)
+    assert ollama_client.provider_name == "ollama"
+    assert ollama_client.model_name == "qwen2.5:3b"
+    assert ollama_client.is_configured is True
+
+    gemini_client = create_llm_client(
+        provider="gemini",
+        gemini_api_key="g-key",
+        gemini_model="gemini-2.5-flash",
+        ollama_base_url="http://localhost:11434",
+        ollama_model="qwen2.5:3b",
+    )
+    assert isinstance(gemini_client, GeminiLlmClient)
+    assert gemini_client.provider_name == "gemini"
+    assert gemini_client.model_name == "gemini-2.5-flash"
+
+    fallback_client = create_llm_client(
+        provider="bilinmeyen",
+        gemini_api_key="g-key",
+        gemini_model="gemini-2.5-flash",
+        ollama_base_url="http://localhost:11434",
+        ollama_model="qwen2.5:3b",
+    )
+    assert isinstance(fallback_client, GeminiLlmClient)
+
+
+def test_ollama_client_returns_answer_on_success(monkeypatch):
+    captured = {}
+
+    async def fake_post(self, url, json=None, **kwargs):
+        captured["url"] = url
+        captured["json"] = json
+        return httpx.Response(200, json={"response": "1984 kitabını önerebilirim, rafta 4 adet mevcut."})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    client = OllamaLlmClient(base_url="http://localhost:11434/", model="qwen2.5:3b")
+    source = SimilarBookMatch(
+        book_id=2,
+        title="1984",
+        author="George Orwell",
+        category="Distopya",
+        publish_year=1949,
+        stock=4,
+        total_copies=5,
+        similarity=0.85,
+    )
+
+    answer, llm_used = asyncio.run(client.generate_answer("baskıcı devlet kitabı", [source]))
+    assert llm_used is True
+    assert "1984" in answer
+    assert captured["url"] == "http://localhost:11434/api/generate"
+    assert captured["json"]["model"] == "qwen2.5:3b"
+    assert captured["json"]["stream"] is False
+
+
+def test_ollama_client_falls_back_on_error_and_exception(monkeypatch):
+    source = SimilarBookMatch(
+        book_id=2,
+        title="1984",
+        author="George Orwell",
+        category="Distopya",
+        publish_year=1949,
+        stock=4,
+        total_copies=5,
+        similarity=0.85,
+    )
+    client = OllamaLlmClient(base_url="http://localhost:11434", model="qwen2.5:3b")
+
+    async def fake_post_500(self, url, json=None, **kwargs):
+        return httpx.Response(500, json={"error": "model yuklenemedi"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_500)
+    answer_500, used_500 = asyncio.run(client.generate_answer("1984 var mı", [source]))
+    assert used_500 is False
+    assert "1984" in answer_500
+
+    async def fake_post_error(self, url, json=None, **kwargs):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_error)
+    answer_err, used_err = asyncio.run(client.generate_answer("1984 var mı", [source]))
+    assert used_err is False
+    assert "1984" in answer_err

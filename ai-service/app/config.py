@@ -30,6 +30,9 @@ class Settings:
     gemini_model: str
     embedding_model: str
     similarity_threshold: float
+    llm_provider: str = "gemini"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5:3b"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -47,4 +50,10 @@ class Settings:
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
             embedding_model=os.getenv("EMBEDDING_MODEL", "paraphrase-multilingual-MiniLM-L12-v2"),
             similarity_threshold=float(os.getenv("SIMILARITY_THRESHOLD", "0.38")),
+            llm_provider=(os.getenv("LLM_PROVIDER", "gemini").strip().lower() or "gemini"),
+            ollama_base_url=(
+                os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip().rstrip("/")
+                or "http://localhost:11434"
+            ),
+            ollama_model=(os.getenv("OLLAMA_MODEL", "qwen2.5:3b").strip() or "qwen2.5:3b"),
         )

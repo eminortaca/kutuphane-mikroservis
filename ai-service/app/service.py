@@ -48,7 +48,7 @@ class BookCatalogClient:
 
 
 class RagLibraryService:
-    """Retrieval (Embedding + pgvector) ve Augmented Generation (Gemini) adımlarını orkestre eder."""
+    """Retrieval (Embedding + pgvector) ve Augmented Generation (Gemini / Ollama) adımlarını orkestre eder."""
 
     def __init__(
         self,
@@ -140,4 +140,6 @@ class RagLibraryService:
             "indexedBooks": self._repository.count(),
             "embeddingModel": self._embedder.model_name,
             "llmConfigured": self._llm_client.is_configured,
+            "llmProvider": getattr(self._llm_client, "provider_name", "unknown"),
+            "llmModel": getattr(self._llm_client, "model_name", ""),
         }

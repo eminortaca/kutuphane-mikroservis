@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.embedding import LocalSentenceTransformerEmbedder
-from app.llm import GeminiLlmClient
+from app.llm import create_llm_client
 from app.repository import PgVectorBookRepository
 from app.service import BookCatalogClient, RagLibraryService
 
@@ -54,7 +54,13 @@ def create_app(settings: Settings | None = None, rag_service: RagLibraryService 
                 logger.warning("Başlangıçta pgvector şeması hazırlanamadı: %s", ex)
 
             embedder = LocalSentenceTransformerEmbedder(cfg.embedding_model)
-            llm_client = GeminiLlmClient(cfg.gemini_api_key, cfg.gemini_model)
+            llm_client = create_llm_client(
+                provider=cfg.llm_provider,
+                gemini_api_key=cfg.gemini_api_key,
+                gemini_model=cfg.gemini_model,
+                ollama_base_url=cfg.ollama_base_url,
+                ollama_model=cfg.ollama_model,
+            )
             catalog_client = BookCatalogClient(cfg.book_service_url, cfg.internal_api_secret)
             app_instance.state.rag = RagLibraryService(
                 embedder=embedder,

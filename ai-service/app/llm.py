@@ -8,6 +8,12 @@ logger = logging.getLogger("ai-service.llm")
 
 
 class LlmClient(Protocol):
+    provider_name: str
+
+    @property
+    def model_name(self) -> str:
+        ...
+
     @property
     def is_configured(self) -> bool:
         ...
@@ -58,10 +64,16 @@ def build_fallback_answer(sources: list[SimilarBookMatch]) -> str:
 class GeminiLlmClient:
     """Google Gemini API üzerinden ücretsiz/kota korumalı RAG cevabı üretir."""
 
+    provider_name = "gemini"
+
     def __init__(self, api_key: str, model: str = "gemini-2.5-flash", timeout_seconds: float = 15.0):
         self._api_key = api_key.strip()
         self._model = model
         self._timeout = timeout_seconds
+
+    @property
+    def model_name(self) -> str:
+        return self._model
 
     @property
     def is_configured(self) -> bool:
@@ -101,3 +113,72 @@ class GeminiLlmClient:
         except Exception as ex:
             logger.warning("Gemini API çağrısı başarısız (%s), özet cevaba geçiliyor.", ex)
             return build_fallback_answer(sources), False
+
+
+class OllamaLlmClient:
+    """Yerel makinede (GPU/CPU) çalışan Ollama servisi üzerinden RAG cevabı üretir."""
+
+    provider_name = "ollama"
+
+    def __init__(
+        self,
+        base_url: str = "http://localhost:11434",
+        model: str = "qwen2.5:3b",
+        timeout_seconds: float = 30.0,
+    ):
+        self._base_url = base_url.strip().rstrip("/")
+        self._model = model.strip()
+        self._timeout = timeout_seconds
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self._base_url and self._model)
+
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> tuple[str, bool]:
+        if not self.is_configured:
+            return build_fallback_answer(sources), False
+
+        prompt = build_grounded_prompt(question, sources)
+        url = f"{self._base_url}/api/generate"
+        payload = {
+            "model": self._model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {"temperature": 0.2, "num_predict": 400},
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(url, json=payload)
+            if response.status_code != 200:
+                logger.warning("Ollama API %s döndü, özet cevaba geçiliyor.", response.status_code)
+                return build_fallback_answer(sources), False
+
+            data = response.json()
+            text = (data.get("response") or "").strip()
+            if not text:
+                return build_fallback_answer(sources), False
+            return text, True
+        except Exception as ex:
+            logger.warning("Ollama API çağrısı başarısız (%s), özet cevaba geçiliyor.", ex)
+            return build_fallback_answer(sources), False
+
+
+def create_llm_client(
+    provider: str,
+    gemini_api_key: str,
+    gemini_model: str,
+    ollama_base_url: str,
+    ollama_model: str,
+) -> LlmClient:
+    """Yapılandırmaya göre Gemini veya yerel Ollama istemcisini seçer."""
+    selected = (provider or "gemini").strip().lower()
+    if selected == "ollama":
+        return OllamaLlmClient(base_url=ollama_base_url, model=ollama_model)
+    if selected != "gemini":
+        logger.warning("Bilinmeyen LLM_PROVIDER (%s), varsayılan gemini kullanılıyor.", provider)
+    return GeminiLlmClient(api_key=gemini_api_key, model=gemini_model)

@@ -36,7 +36,7 @@ Sistem **6 Java mikroservisi**, **1 Python AI (RAG) mikroservisi**, **React 19 �
 | **`borrowing-service`** | `8082` | `PostgreSQL (borrowingdb)` | Ödünç alma, süre uzatma, gecikme cezası (`lateFee` / `lateFeePaid`), FIFO rezervasyon sırası, Saga telafisi, **Transactional Outbox** (`outbox_events` + `OutboxRelay`), OpenFeign + Resilience4j ve RabbitMQ olay yayını. |
 | **`member-service`** | `8083` | `PostgreSQL (memberdb)` | Üye CRUD, sayfalama, `ACTIVE`/`SUSPENDED` durum yönetimi, **DB + BCrypt** kullanıcı doğrulama/kayıt (`/internal/auth/**`) ve silme öncesi aktif ödünç/borç kontrolü (OpenFeign + Resilience4j). |
 | **`notification-service`** | `8084` | `PostgreSQL (notificationdb)` | RabbitMQ olay dinleyici (`Retry + DLQ`, `eventId` idempotency) ve sayfalı üye bildirim API'si. |
-| **`ai-service`** | `8085` | `PostgreSQL + pgvector (aidb)` | **Python 3.11 + FastAPI** — `paraphrase-multilingual-MiniLM-L12-v2` (384 boyutlu embedding), `pgvector` anlamsal arama, canlı stok grounding ve **Gemini API** (anahtar yoksa/kota dolarsa güvenli özet fallback) ile RAG kütüphane asistanı. |
+| **`ai-service`** | `8085` | `PostgreSQL + pgvector (aidb)` | **Python 3.11 + FastAPI** — `paraphrase-multilingual-MiniLM-L12-v2` (384 boyutlu embedding), `pgvector` anlamsal arama, canlı stok grounding ve **Gemini API** veya yerel **Ollama** (`LLM_PROVIDER=auto|ollama|gemini`, ör. `qwen2.5:3b`; `auto` modunda önce Ollama, erişilemezse yedek Gemini) ile RAG kütüphane asistanı. |
 | **`frontend`** | `5173` | — | **React 19 + Vite 6 + Lucide React** arayüzü (7 sekme, **AI Asistan** ve üye kayıt akışı dahil). Docker'da Nginx üzerinden `5173:80` portunda yayınlanır ve `/api/` isteklerini `api-gateway:8080`'e yönlendirir. |
 | **`postgres`** | `5432` | `5 izole DB` | `pgvector/pgvector:pg16` — `bookdb`, `borrowingdb`, `memberdb`, `notificationdb`, `aidb` (`docker/postgres/init-databases.sql`). |
 | **`redis`** | `6379` | — | `redis:7-alpine` (`128mb`, `allkeys-lru`) — `book-service` önbellekleme (`books:byId`, `books:search`, `books:categories`) ve `api-gateway` dağıtık Rate Limiting sayaçları. |
@@ -180,7 +180,7 @@ flowchart TB
 * **Liquibase:** `001-create-notifications-table.yaml`, `002-add-notifications-indexes.yaml`, `003-add-notification-event-id.yaml`.
 
 ### 3.7. `ai-service` (Python FastAPI RAG Servisi) — Port: `8085` (`aidb`)
-* **`POST /api/ai/ask` & `GET /api/ai/status`:** Misafirler ve tüm roller için açıktır. Soruyu `paraphrase-multilingual-MiniLM-L12-v2` (384 boyut) ile embedding'e çevirir, `aidb` (`pgvector`) üzerinden en benzer kitapları bulur (`SIMILARITY_THRESHOLD=0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve kurallı prompt ile **Google Gemini API**'den (`GEMINI_API_KEY` yoksa veya kota dolarsa otomatik Türkçe özet fallback) cevap üretir.
+* **`POST /api/ai/ask` & `GET /api/ai/status`:** Misafirler ve tüm roller için açıktır. Soruyu `paraphrase-multilingual-MiniLM-L12-v2` (384 boyut) ile embedding'e çevirir, `aidb` (`pgvector`) üzerinden en benzer kitapları bulur (`SIMILARITY_THRESHOLD=0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve kurallı prompt ile **Google Gemini API** veya yerel **Ollama** üzerinden (`LLM_PROVIDER=auto|ollama|gemini`; `auto` modunda önce yerel Ollama, erişilemezse otomatik yedek Gemini, o da yoksa Türkçe özet fallback) cevap üretir.
 * **`POST /api/ai/sync`:** Yalnızca `ADMIN` ve `LIBRARIAN` yetkisindedir; `book-service` `/internal/books` ucundan tüm kataloğu çekip `book_embeddings` tablosunu tek transaction'da günceller.
 * **Güvenlik ve İzlenebilirlik:** `GET /health` hariç `/api/**` yollarında sabit-zamanlı `X-Gateway-Secret` kontrolü ve `X-Correlation-Id` middleware içerir.
 
@@ -203,6 +203,7 @@ flowchart TB
   * `DEMO_ADMIN_PASSWORD`, `DEMO_LIBRARIAN_PASSWORD`, `DEMO_MEMBER1_PASSWORD`, `DEMO_MEMBER2_PASSWORD`
   * `POSTGRES_USER`, `POSTGRES_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASS`, `REDIS_HOST`, `REDIS_PORT`
   * `GEMINI_API_KEY` *(isteğe bağlı, ücretsiz Google AI Studio anahtarı)* ve `GEMINI_MODEL` (`gemini-2.5-flash`)
+  * `LLM_PROVIDER` (`auto` | `ollama` | `gemini`; `auto` önce Ollama'yı dener, hata/kapalı durumda otomatik Gemini'ye geçer), `OLLAMA_BASE_URL` (`http://localhost:11434`, Docker'da `http://host.docker.internal:11434`) ve `OLLAMA_MODEL` (`qwen2.5:3b`)
 
 ### 4.2. Merkezi JWT Doğrulama, RBAC ve Header Spoofing Koruması
 * `AuthController` (`/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/api/auth/me`) ve `JwtService` (standart JDK `HmacSHA256` ile RFC 7519 HS256 access/refresh JWT; şifre ve imza karşılaştırmalarında `BCrypt` ve sabit-zamanlı `MessageDigest.isEqual` kullanılır).
@@ -281,8 +282,8 @@ Etkilenen satır sayısı `0` ise `OutOfStockException` (`409 Conflict`) fırlat
 * **Cache-Aside (`book-service`):** `books:byId`, `books:search` ve `books:categories` önbellekleri `@Cacheable` ile RAM'den hızlı servis edilir; yazma/stok metotlarında `@CacheEvict` ile geçersiz kılınır (`cache invalidation`). Redis erişilemezse `CacheErrorHandler` veritabanından kesintisiz devam ettirir.
 * **Dağıtık Rate Limiting (`api-gateway`):** `RateLimitWebFilter`, Redis üzerinde atomik Lua scripti (`INCR` + `EXPIRE` + `TTL`, 500 ms timeout) ile IP başına istek sınırı uygular (`429 Too Many Requests` + `Retry-After`); Redis geçici olarak erişilemezse bellek-içi sayaca düşer.
 
-### 9. Polyglot RAG (`ai-service` + `pgvector` + Gemini API)
-* **Anlamsal Arama & Canlı Stok Grounding:** `ai-service` (`Python / FastAPI`) soruları `paraphrase-multilingual-MiniLM-L12-v2` ile 384 boyutlu vektöre çevirir, `aidb` (`pgvector`) üzerinde kosinüs uzaklığı (`<=>`) ile en yakın kitapları bulur (`threshold >= 0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve yalnızca bu gerçek kayıtlara dayalı prompt ile **Gemini API**'den (anahtar/kota yoksa güvenli Türkçe özet fallback) cevap üretir.
+### 9. Polyglot RAG (`ai-service` + `pgvector` + Gemini / Yerel Ollama)
+* **Anlamsal Arama & Canlı Stok Grounding:** `ai-service` (`Python / FastAPI`) soruları `paraphrase-multilingual-MiniLM-L12-v2` ile 384 boyutlu vektöre çevirir, `aidb` (`pgvector`) üzerinde kosinüs uzaklığı (`<=>`) ile en yakın kitapları bulur (`threshold >= 0.38`), `book-service` `/internal/books/{id}` ucundan canlı stoğu tazeler ve yalnızca bu gerçek kayıtlara dayalı prompt ile **Gemini API** veya yerel **Ollama** (`LLM_PROVIDER=auto|ollama|gemini`, ör. `qwen2.5:3b`) üzerinden (erişilemezse güvenli Türkçe özet fallback) cevap üretir.
 
 ---
 

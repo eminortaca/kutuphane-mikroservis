@@ -115,6 +115,8 @@ def create_app(settings: Settings | None = None, rag_service: RagLibraryService 
         return {
             "answer": result.answer,
             "llmUsed": result.llm_used,
+            "llmProvider": result.llm_provider,
+            "llmModel": result.llm_model,
             "indexedBooks": result.indexed_count,
             "correlationId": cid,
             "sources": [

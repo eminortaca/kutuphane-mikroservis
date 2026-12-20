@@ -15,6 +15,8 @@ class AskResult:
     sources: list[SimilarBookMatch]
     llm_used: bool
     indexed_count: int
+    llm_provider: str | None = None
+    llm_model: str | None = None
 
 
 class BookCatalogClient:
@@ -127,12 +129,14 @@ class RagLibraryService:
                 item.stock = int(live_book.get("stock", item.stock))
                 item.total_copies = int(live_book.get("totalCopies", item.total_copies))
 
-        answer, llm_used = await self._llm_client.generate_answer(question, relevant)
+        reply = await self._llm_client.generate_answer(question, relevant)
         return AskResult(
-            answer=answer,
+            answer=reply.text,
             sources=relevant,
-            llm_used=llm_used,
+            llm_used=reply.llm_used,
             indexed_count=indexed_count,
+            llm_provider=reply.provider,
+            llm_model=reply.model,
         )
 
     def get_status(self) -> dict:

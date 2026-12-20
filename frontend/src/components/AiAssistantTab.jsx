@@ -17,6 +17,18 @@ export default function AiAssistantTab({ auth, notify }) {
 
   const isStaff = auth && (auth.role === 'ADMIN' || auth.role === 'LIBRARIAN');
 
+  const formatProviderName = (provider) => {
+    if (provider === 'ollama') return 'Ollama';
+    if (provider === 'auto') return 'Ollama → Yedek Gemini';
+    return 'Gemini';
+  };
+
+  const statusProviderLabel = formatProviderName(statusInfo?.llmProvider);
+  const statusModelSuffix = statusInfo?.llmModel ? ` (${statusInfo.llmModel})` : '';
+  const answerProviderLabel = formatProviderName(result?.llmProvider || statusInfo?.llmProvider);
+  const answerModelName = result?.llmModel || statusInfo?.llmModel;
+  const answerModelSuffix = answerModelName ? ` (${answerModelName})` : '';
+
   const loadStatus = useCallback(async () => {
     try {
       const res = await api.aiStatus();
@@ -87,7 +99,7 @@ export default function AiAssistantTab({ auth, notify }) {
           <div className="toolbar">
             {statusInfo && (
               <span className={`badge ${statusInfo.llmConfigured ? 'badge-emerald' : 'badge-indigo'}`}>
-                {statusInfo.llmConfigured ? 'Gemini + pgvector Aktif' : 'Anlamsal Arama Modu'}
+                {statusInfo.llmConfigured ? `${statusProviderLabel}${statusModelSuffix} + pgvector Aktif` : 'Anlamsal Arama Modu'}
               </span>
             )}
             {isStaff && (
@@ -138,8 +150,8 @@ export default function AiAssistantTab({ auth, notify }) {
               <h3>Asistan Yanıtı</h3>
               <p>
                 {result.llmUsed
-                  ? 'pgvector sonuçları Gemini LLM ile yorumlandı'
-                  : 'Anlamsal eşleşme özeti (Gemini anahtarı olmadan güvenli mod)'}
+                  ? `pgvector sonuçları ${answerProviderLabel}${answerModelSuffix} ile yorumlandı`
+                  : 'Anlamsal eşleşme özeti (LLM erişilemediğinde güvenli mod)'}
               </p>
             </div>
             {result.correlationId && (

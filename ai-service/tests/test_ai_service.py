@@ -3,7 +3,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.llm import GeminiLlmClient, OllamaLlmClient, create_llm_client
+from app.llm import FallbackLlmClient, GeminiLlmClient, LlmReply, OllamaLlmClient, create_llm_client
 from app.main import create_app
 from app.repository import BookVectorRecord, SimilarBookMatch
 from app.service import RagLibraryService
@@ -65,11 +65,16 @@ class FakeLlm:
     def is_configured(self) -> bool:
         return self._configured
 
-    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> tuple[str, bool]:
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> LlmReply:
         self.called += 1
         if not self._configured or self._fail:
-            return f"Özet: {sources[0].title}", False
-        return f"Gemini önerisi: {sources[0].title} (rafta {sources[0].stock} adet).", True
+            return LlmReply(text=f"Özet: {sources[0].title}", llm_used=False)
+        return LlmReply(
+            text=f"Gemini önerisi: {sources[0].title} (rafta {sources[0].stock} adet).",
+            llm_used=True,
+            provider=self.provider_name,
+            model=self.model_name,
+        )
 
 
 class FakeCatalogClient:
@@ -159,6 +164,8 @@ def test_ask_returns_grounded_gemini_answer_and_live_stock():
     assert resp.status_code == 200
     data = resp.json()
     assert data["llmUsed"] is True
+    assert data["llmProvider"] == "fake"
+    assert data["llmModel"] == "fake-llm"
     assert "1984" in data["answer"]
     assert data["sources"][0]["stock"] == 4
     assert data["correlationId"] == "cid-ask-1"
@@ -222,7 +229,19 @@ def test_status_returns_index_and_model_info():
     assert resp.json()["llmModel"] == "fake-llm"
 
 
-def test_create_llm_client_selects_ollama_or_gemini():
+def test_create_llm_client_selects_auto_ollama_or_gemini():
+    auto_client = create_llm_client(
+        provider="auto",
+        gemini_api_key="g-key",
+        gemini_model="gemini-2.5-flash",
+        ollama_base_url="http://localhost:11434/",
+        ollama_model="qwen2.5:3b",
+    )
+    assert isinstance(auto_client, FallbackLlmClient)
+    assert auto_client.provider_name == "auto"
+    assert auto_client.model_name == "qwen2.5:3b → gemini-2.5-flash"
+    assert auto_client.is_configured is True
+
     ollama_client = create_llm_client(
         provider="ollama",
         gemini_api_key="g-key",
@@ -277,9 +296,11 @@ def test_ollama_client_returns_answer_on_success(monkeypatch):
         similarity=0.85,
     )
 
-    answer, llm_used = asyncio.run(client.generate_answer("baskıcı devlet kitabı", [source]))
-    assert llm_used is True
-    assert "1984" in answer
+    reply = asyncio.run(client.generate_answer("baskıcı devlet kitabı", [source]))
+    assert reply.llm_used is True
+    assert reply.provider == "ollama"
+    assert reply.model == "qwen2.5:3b"
+    assert "1984" in reply.text
     assert captured["url"] == "http://localhost:11434/api/generate"
     assert captured["json"]["model"] == "qwen2.5:3b"
     assert captured["json"]["stream"] is False
@@ -302,14 +323,94 @@ def test_ollama_client_falls_back_on_error_and_exception(monkeypatch):
         return httpx.Response(500, json={"error": "model yuklenemedi"})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_500)
-    answer_500, used_500 = asyncio.run(client.generate_answer("1984 var mı", [source]))
-    assert used_500 is False
-    assert "1984" in answer_500
+    reply_500 = asyncio.run(client.generate_answer("1984 var mı", [source]))
+    assert reply_500.llm_used is False
+    assert reply_500.provider is None
+    assert "1984" in reply_500.text
 
     async def fake_post_error(self, url, json=None, **kwargs):
         raise httpx.ConnectError("connection refused")
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_error)
-    answer_err, used_err = asyncio.run(client.generate_answer("1984 var mı", [source]))
-    assert used_err is False
-    assert "1984" in answer_err
+    reply_err = asyncio.run(client.generate_answer("1984 var mı", [source]))
+    assert reply_err.llm_used is False
+    assert reply_err.provider is None
+    assert "1984" in reply_err.text
+
+
+def test_fallback_llm_uses_primary_ollama_when_available():
+    source = SimilarBookMatch(
+        book_id=2,
+        title="1984",
+        author="George Orwell",
+        category="Distopya",
+        publish_year=1949,
+        stock=4,
+        total_copies=5,
+        similarity=0.85,
+    )
+    primary = FakeLlm(configured=True, fail=False)
+    primary.provider_name = "ollama"
+    primary.model_name = "qwen2.5:3b"
+    backup = FakeLlm(configured=True, fail=False)
+    backup.provider_name = "gemini"
+    backup.model_name = "gemini-2.5-flash"
+
+    auto_client = FallbackLlmClient(primary=primary, fallback=backup)
+    reply = asyncio.run(auto_client.generate_answer("1984 var mı", [source]))
+
+    assert reply.llm_used is True
+    assert reply.provider == "ollama"
+    assert reply.model == "qwen2.5:3b"
+    assert primary.called == 1
+    assert backup.called == 0
+
+
+def test_fallback_llm_switches_to_gemini_when_ollama_fails():
+    source = SimilarBookMatch(
+        book_id=2,
+        title="1984",
+        author="George Orwell",
+        category="Distopya",
+        publish_year=1949,
+        stock=4,
+        total_copies=5,
+        similarity=0.85,
+    )
+    primary = FakeLlm(configured=True, fail=True)
+    primary.provider_name = "ollama"
+    primary.model_name = "qwen2.5:3b"
+    backup = FakeLlm(configured=True, fail=False)
+    backup.provider_name = "gemini"
+    backup.model_name = "gemini-2.5-flash"
+
+    auto_client = FallbackLlmClient(primary=primary, fallback=backup)
+    reply = asyncio.run(auto_client.generate_answer("1984 var mı", [source]))
+
+    assert reply.llm_used is True
+    assert reply.provider == "gemini"
+    assert reply.model == "gemini-2.5-flash"
+    assert primary.called == 1
+    assert backup.called == 1
+
+
+def test_fallback_llm_returns_summary_when_both_fail():
+    source = SimilarBookMatch(
+        book_id=2,
+        title="1984",
+        author="George Orwell",
+        category="Distopya",
+        publish_year=1949,
+        stock=4,
+        total_copies=5,
+        similarity=0.85,
+    )
+    primary = FakeLlm(configured=True, fail=True)
+    backup = FakeLlm(configured=True, fail=True)
+
+    auto_client = FallbackLlmClient(primary=primary, fallback=backup)
+    reply = asyncio.run(auto_client.generate_answer("1984 var mı", [source]))
+
+    assert reply.llm_used is False
+    assert reply.provider is None
+    assert "1984" in reply.text

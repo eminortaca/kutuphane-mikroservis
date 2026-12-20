@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import logging
 from typing import Protocol
 import httpx
@@ -5,6 +6,14 @@ import httpx
 from app.repository import SimilarBookMatch
 
 logger = logging.getLogger("ai-service.llm")
+
+
+@dataclass(frozen=True)
+class LlmReply:
+    text: str
+    llm_used: bool
+    provider: str | None = None
+    model: str | None = None
 
 
 class LlmClient(Protocol):
@@ -18,7 +27,7 @@ class LlmClient(Protocol):
     def is_configured(self) -> bool:
         ...
 
-    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> tuple[str, bool]:
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> LlmReply:
         ...
 
 
@@ -79,9 +88,9 @@ class GeminiLlmClient:
     def is_configured(self) -> bool:
         return bool(self._api_key)
 
-    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> tuple[str, bool]:
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> LlmReply:
         if not self.is_configured:
-            return build_fallback_answer(sources), False
+            return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
         prompt = build_grounded_prompt(question, sources)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
@@ -99,20 +108,20 @@ class GeminiLlmClient:
                 response = await client.post(url, json=payload, headers=headers)
             if response.status_code != 200:
                 logger.warning("Gemini API %s döndü, özet cevaba geçiliyor.", response.status_code)
-                return build_fallback_answer(sources), False
+                return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
             data = response.json()
             candidates = data.get("candidates") or []
             if not candidates:
-                return build_fallback_answer(sources), False
+                return LlmReply(text=build_fallback_answer(sources), llm_used=False)
             parts = candidates[0].get("content", {}).get("parts") or []
             text = "".join(part.get("text", "") for part in parts).strip()
             if not text:
-                return build_fallback_answer(sources), False
-            return text, True
+                return LlmReply(text=build_fallback_answer(sources), llm_used=False)
+            return LlmReply(text=text, llm_used=True, provider=self.provider_name, model=self._model)
         except Exception as ex:
             logger.warning("Gemini API çağrısı başarısız (%s), özet cevaba geçiliyor.", ex)
-            return build_fallback_answer(sources), False
+            return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
 
 class OllamaLlmClient:
@@ -138,9 +147,9 @@ class OllamaLlmClient:
     def is_configured(self) -> bool:
         return bool(self._base_url and self._model)
 
-    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> tuple[str, bool]:
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> LlmReply:
         if not self.is_configured:
-            return build_fallback_answer(sources), False
+            return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
         prompt = build_grounded_prompt(question, sources)
         url = f"{self._base_url}/api/generate"
@@ -150,22 +159,61 @@ class OllamaLlmClient:
             "stream": False,
             "options": {"temperature": 0.2, "num_predict": 400},
         }
+        timeout = httpx.Timeout(timeout=self._timeout, connect=2.0)
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, json=payload)
             if response.status_code != 200:
                 logger.warning("Ollama API %s döndü, özet cevaba geçiliyor.", response.status_code)
-                return build_fallback_answer(sources), False
+                return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
             data = response.json()
             text = (data.get("response") or "").strip()
             if not text:
-                return build_fallback_answer(sources), False
-            return text, True
+                return LlmReply(text=build_fallback_answer(sources), llm_used=False)
+            return LlmReply(text=text, llm_used=True, provider=self.provider_name, model=self._model)
         except Exception as ex:
             logger.warning("Ollama API çağrısı başarısız (%s), özet cevaba geçiliyor.", ex)
-            return build_fallback_answer(sources), False
+            return LlmReply(text=build_fallback_answer(sources), llm_used=False)
+
+
+class FallbackLlmClient:
+    """Önce birincil LLM'i (Ollama) dener; erişilemez veya hata verirse yedeğe (Gemini) geçer."""
+
+    provider_name = "auto"
+
+    def __init__(self, primary: LlmClient, fallback: LlmClient):
+        self._primary = primary
+        self._fallback = fallback
+
+    @property
+    def model_name(self) -> str:
+        if self._fallback.is_configured:
+            return f"{self._primary.model_name} → {self._fallback.model_name}"
+        return self._primary.model_name
+
+    @property
+    def is_configured(self) -> bool:
+        return self._primary.is_configured or self._fallback.is_configured
+
+    async def generate_answer(self, question: str, sources: list[SimilarBookMatch]) -> LlmReply:
+        if self._primary.is_configured:
+            primary_reply = await self._primary.generate_answer(question, sources)
+            if primary_reply.llm_used:
+                return primary_reply
+
+        if self._fallback.is_configured:
+            logger.warning(
+                "Birincil LLM (%s) yanıt vermedi, yedek LLM (%s) deneniyor.",
+                self._primary.provider_name,
+                self._fallback.provider_name,
+            )
+            fallback_reply = await self._fallback.generate_answer(question, sources)
+            if fallback_reply.llm_used:
+                return fallback_reply
+
+        return LlmReply(text=build_fallback_answer(sources), llm_used=False)
 
 
 def create_llm_client(
@@ -175,8 +223,13 @@ def create_llm_client(
     ollama_base_url: str,
     ollama_model: str,
 ) -> LlmClient:
-    """Yapılandırmaya göre Gemini veya yerel Ollama istemcisini seçer."""
+    """Yapılandırmaya göre otomatik yedekli (auto), Ollama veya Gemini istemcisini seçer."""
     selected = (provider or "gemini").strip().lower()
+    if selected == "auto":
+        return FallbackLlmClient(
+            primary=OllamaLlmClient(base_url=ollama_base_url, model=ollama_model),
+            fallback=GeminiLlmClient(api_key=gemini_api_key, model=gemini_model),
+        )
     if selected == "ollama":
         return OllamaLlmClient(base_url=ollama_base_url, model=ollama_model)
     if selected != "gemini":
